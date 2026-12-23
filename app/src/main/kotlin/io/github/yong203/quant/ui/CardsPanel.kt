@@ -49,7 +49,7 @@ import kotlin.math.min
 import kotlin.math.sin
 
 private const val COLUMNS = 3
-private val GAP = 6.dp
+private val GAP = 4.dp
 
 /** 이보다 낮으면 계기판을 읽기 어려워 두 줄을 맞추지 않고 스크롤한다. */
 private val MIN_CARD_HEIGHT = 280.dp
@@ -58,6 +58,7 @@ private val PERIOD_WIDTH = 32.dp
 /** 한글이 섞이면 줄이 높아지므로, 카드와 열마다 계기판의 위치가 같도록 고정한다. */
 private val SUMMARY_HEIGHT = 62.dp
 private val TITLE_HEIGHT = 18.dp
+private val NET_SHARE_HEIGHT = 16.dp
 
 private const val ZONE_GAP_DEGREES = 1.5f
 private val ARC_WIDTH = 9.dp
@@ -132,7 +133,7 @@ private fun StockCard(
             .clip(shape)
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
             .clickable(onClick = onClick)
-            .padding(12.dp, 6.dp),
+            .padding(12.dp, 4.dp),
     ) {
         Column(Modifier.height(SUMMARY_HEIGHT)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -162,13 +163,13 @@ private fun StockCard(
             }
         }
         Row(Modifier.fillMaxWidth().weight(1f)) {
-            GaugeColumn("", Modifier.width(PERIOD_WIDTH)) { index ->
+            GaugeColumn("", "", Modifier.width(PERIOD_WIDTH)) { index ->
                 Label("${PERIODS[index]}일", Modifier.align(Alignment.Start).padding(bottom = 18.dp))
             }
             Gauges("가격", gauges.price, priceFresh && history.fresh)
             Gauges("거래량", gauges.volume, history.fresh)
-            gauges.foreigner?.let { Gauges("외국인", it, history.fresh) }
-            gauges.institution?.let { Gauges("기관", it, history.fresh) }
+            gauges.foreigner?.let { Gauges("외국인", it, history.fresh, netShare(it)) }
+            gauges.institution?.let { Gauges("기관", it, history.fresh, netShare(it)) }
         }
     }
 }
@@ -184,12 +185,12 @@ private fun Profit(item: Holdings.Item, country: Country, modifier: Modifier) {
 }
 
 @Composable
-private fun RowScope.Gauges(title: String, gauge: Gauge, fresh: Boolean) {
+private fun RowScope.Gauges(title: String, gauge: Gauge, fresh: Boolean, netShare: String = "") {
     val note = when {
         gauge.provisional -> " 잠정"
         else -> gauge.asOf?.let { " ${it.monthValue}/${it.dayOfMonth}" }.orEmpty()
     }
-    GaugeColumn(title + note, Modifier.weight(1f).dimmedUnless(fresh)) { index ->
+    GaugeColumn(title + note, netShare, Modifier.weight(1f).dimmedUnless(fresh)) { index ->
         val score = gauge.scores[index]
         Dial(score, Modifier.fillMaxWidth().weight(1f).padding(horizontal = 4.dp))
         Text(score?.let(::formatRank) ?: "–", maxLines = 1)
@@ -197,14 +198,22 @@ private fun RowScope.Gauges(title: String, gauge: Gauge, fresh: Boolean) {
     }
 }
 
-/** 머리글 아래에 기간마다 한 칸씩 둔다. */
+private fun netShare(gauge: Gauge) = gauge.netShare?.let(::formatNetShare) ?: "–"
+
+/** 머리글 아래에 기간마다 한 칸씩 둔다. 순매수 비율이 없는 열도 자리를 비워 계기판의 줄을 맞춘다. */
 @Composable
-private fun GaugeColumn(title: String, modifier: Modifier, cell: @Composable ColumnScope.(Int) -> Unit) {
+private fun GaugeColumn(
+    title: String,
+    netShare: String,
+    modifier: Modifier,
+    cell: @Composable ColumnScope.(Int) -> Unit,
+) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Label(title, Modifier.height(TITLE_HEIGHT))
+        Label(netShare, Modifier.height(NET_SHARE_HEIGHT))
         for (index in PERIODS.indices) {
             Column(
-                Modifier.fillMaxWidth().weight(1f).padding(top = 2.dp),
+                Modifier.fillMaxWidth().weight(1f).padding(top = 1.dp),
                 verticalArrangement = Arrangement.Bottom,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) { cell(index) }

@@ -137,6 +137,30 @@ class GaugesTest {
     }
 
     @Test
+    fun `순매수 비율은 계기판이 비교한 값이고 날짜가 모자라도 보인다`() {
+        val provisional = gauges(
+            flowHistory(todayFlow = flow(0, "4", "-1", confirmed = false), todayVolume = "10"),
+            price = "2",
+        )
+        assertEquals(0.4, provisional.foreigner!!.netShare!!, 1e-12)
+        assertEquals(-0.1, provisional.institution!!.netShare!!, 1e-12)
+        assertTrue(provisional.foreigner!!.provisional)
+
+        // 오늘 기록이 없으면 제목의 날짜와 같은 마지막 확정일의 비율이다.
+        val yesterday = gauges(flowHistory(todayFlow = null, todayVolume = "10"), price = "2").foreigner!!
+        assertEquals(3.0, yesterday.netShare!!, 1e-12)
+        assertEquals(today.minusDays(1), yesterday.asOf)
+
+        val short = gauges(History(today, true, emptyList(), listOf(flow(0, "4", "-1", confirmed = true))), price = "2")
+        assertEquals(listOf(null, null, null), short.foreigner!!.scores)
+        assertEquals(0.4, short.foreigner!!.netShare!!, 1e-12)
+
+        val none = gauges(History(today, true, emptyList(), emptyList()), price = "2")
+        assertNull(none.foreigner!!.netShare)
+        assertNull(none.volume.netShare)
+    }
+
+    @Test
     fun `미국 종목은 외국인과 기관 열이 없다`() {
         val gauges = gauges(history(days = 60), price = "2")
         assertNull(gauges.foreigner)

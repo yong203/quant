@@ -50,8 +50,14 @@ class Score(val position: Double, val high: Boolean, val tail: Double, val z: Do
  * @property scores [PERIODS] 순서. 날짜가 모자라면 null.
  * @property asOf 오늘이 아닌 거래일의 값이면 그 날짜.
  * @property provisional 장중 잠정치인지.
+ * @property netShare 투자자 열에서 [scores]가 비교한 값. 그날 거래량 가운데 순매수의 소수 비율이고, 없으면 null.
  */
-class Gauge(val scores: List<Score?>, val asOf: LocalDate? = null, val provisional: Boolean = false)
+class Gauge(
+    val scores: List<Score?>,
+    val asOf: LocalDate? = null,
+    val provisional: Boolean = false,
+    val netShare: Double? = null,
+)
 
 /**
  * @property foreigner 투자자별 기록이 없는 시장이면 null. [institution]도 같다.
@@ -162,7 +168,12 @@ private fun flowGauge(
         volume?.takeIf { it.signum() > 0 }?.let { flow to net(flow).toDouble() / it.toDouble() }
     }
     val (flow, share) = shares.lastOrNull() ?: return EMPTY
-    return Gauge(scores(share, shares.dropLast(1).map { it.second }), asOf(flow.day, today), !flow.confirmed)
+    return Gauge(
+        scores = scores(share, shares.dropLast(1).map { it.second }),
+        asOf = asOf(flow.day, today),
+        provisional = !flow.confirmed,
+        netShare = share,
+    )
 }
 
 private fun asOf(day: Long, today: LocalDate?): LocalDate? = LocalDate.ofEpochDay(day).takeIf { it != today }
