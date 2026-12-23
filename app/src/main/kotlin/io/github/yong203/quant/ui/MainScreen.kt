@@ -48,6 +48,8 @@ fun MainScreen(
     catalog: StockCatalog,
     listOpen: Boolean,
     onListOpenChange: (Boolean) -> Unit,
+    selected: String?,
+    onSelect: (String) -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -58,7 +60,16 @@ fun MainScreen(
         TopBar(monitor, connection, onOpenSettings)
         HorizontalDivider()
         when (blocked) {
-            null -> Panels(monitor, watchlist, catalog, connection == Connection.Live, listOpen, onListOpenChange)
+            null -> Panels(
+                monitor = monitor,
+                watchlist = watchlist,
+                catalog = catalog,
+                live = connection == Connection.Live,
+                listOpen = listOpen,
+                onListOpenChange = onListOpenChange,
+                selected = selected,
+                onSelect = onSelect,
+            )
             is TossException.NoCredentials -> Guide("토스 API 키를 등록하면 시세와 보유 주식을 볼 수 있습니다.") {
                 PrimaryButton("설정에서 키 등록", onOpenSettings)
             }
@@ -151,17 +162,19 @@ private fun Panels(
     live: Boolean,
     listOpen: Boolean,
     onListOpenChange: (Boolean) -> Unit,
+    selected: String?,
+    onSelect: (String) -> Unit,
 ) {
     val quotes by monitor.quotes.collectAsState(emptyMap())
     val holdings by monitor.holdings.collectAsState()
     val watched by watchlist.stocks.collectAsState()
-    var selected by rememberSaveable { mutableStateOf<String?>(null) }
     var interval by rememberSaveable { mutableStateOf(ChartInterval.DAY) }
 
     val held = holdings.value?.items.orEmpty().mapNotNull { item ->
         item.country?.let { Stock(item.symbol, item.name, it) }
     }
     val stocks = (held + watched).distinctBy { it.symbol }
+    // 보유 종목은 조회가 끝나야 목록에 들어오므로, 고른 종목이 아직 없어도 저장한 값을 지우지 않는다.
     val stock = stocks.find { it.symbol == selected }
     LaunchedEffect(stock?.symbol, stock?.country, interval) {
         monitor.chart.select(stock?.let { ChartTarget(it.symbol, it.country, interval) })
@@ -179,7 +192,7 @@ private fun Panels(
             quotes = quotes,
             live = live,
             selected = selected,
-            onSelect = { selected = it },
+            onSelect = onSelect,
         )
         VerticalDivider()
         if (stock == null) {

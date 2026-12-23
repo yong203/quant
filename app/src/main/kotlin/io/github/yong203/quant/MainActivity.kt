@@ -42,6 +42,7 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             val listOpen by settings.listOpen.collectAsState()
+            val selectedStock by settings.selectedStock.collectAsState()
             val keepScreenOn by settings.keepScreenOn.collectAsState()
             val view = LocalView.current
             SideEffect { view.keepScreenOn = keepScreenOn }
@@ -67,6 +68,8 @@ class MainActivity : ComponentActivity() {
                             catalog = app.catalog,
                             listOpen = listOpen,
                             onListOpenChange = settings::setListOpen,
+                            selected = selectedStock,
+                            onSelect = settings::setSelectedStock,
                             onOpenSettings = { showSettings = true },
                             modifier = modifier,
                         )
