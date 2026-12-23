@@ -67,7 +67,11 @@ class Monitor(
     // 상태를 한 번에 한 곳에서만 고치도록 병렬로 실행하지 않는다.
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default.limitedParallelism(1),
 ) {
-    private class Tick(val price: BigDecimal, val time: Instant?)
+    /**
+     * @property time 체결 시각. 서버가 주지 않으면 null이고 새 체결과 순서를 비교하지 않는다.
+     * @property asOf 거래일을 정하는 시각. [time]이 없으면 시세를 받은 때다.
+     */
+    private class Tick(val price: BigDecimal, val time: Instant?, val asOf: Instant)
 
     private class Base(val day: LocalDate, val close: BigDecimal?)
 
@@ -92,10 +96,12 @@ class Monitor(
     private val bases = MutableStateFlow<Map<String, Base>>(emptyMap())
     private val indexBases = mutableMapOf<String, Base>()
 
+    val chart = Chart(toss, tradingDay = { country, at -> tradingDay(_calendars.value, country, at) })
+
     val quotes: Flow<Map<String, Quote>> =
         combine(ticks, bases, calendars, tracked, stream.rejected) { ticks, bases, calendars, tracked, rejected ->
             ticks.mapValues { (symbol, tick) ->
-                val day = tradingDay(calendars, tracked[symbol], tick)
+                val day = tradingDay(calendars, tracked[symbol], tick.asOf)
                 val close = bases[symbol]?.takeIf { it.day == day }?.close
                 Quote(tick.price, close?.let { changeRate(tick.price, it) }, symbol !in rejected)
             }
@@ -124,11 +130,14 @@ class Monitor(
 
     private suspend fun session() {
         _connection.value = Connection.Connecting
+        // 전일 봉이 정말 없는 신규 상장인지, 그때만 비어 있었는지 다시 확인한다.
+        bases.update { all -> all.filterValues { it.close != null } }
         try {
             coroutineScope {
                 launch { trackStocks() }
                 launch { stream.run(tracked, ::onTrade) }
                 launch { followConnection() }
+                launch { chart.run() }
                 launch { loadBases() }
                 launch { pollCalendar(Country.KR) { MarketCalendar.kr(toss.krCalendar()) } }
                 launch { pollCalendar(Country.US) { MarketCalendar.us(toss.usCalendar()) } }
@@ -196,20 +205,26 @@ class Monitor(
                 // 조회하는 사이 도착한 더 새로운 체결을 덮지 않는다.
                 val known = old[price.symbol]?.time
                 known == null || price.timestamp != null && price.timestamp.toInstant() > known
-            }.associate { it.symbol to Tick(it.lastPrice, it.timestamp?.toInstant()) }
+            }.associate {
+                val time = it.timestamp?.toInstant()
+                it.symbol to Tick(it.lastPrice, time, asOf = time ?: now())
+            }
         }
     }
 
-    private fun onTrade(trade: TradeStream.Trade) = ticks.update { old ->
-        val known = old[trade.symbol]?.time
-        if (known != null && trade.time < known) old else old + (trade.symbol to Tick(trade.price, trade.time))
+    private fun onTrade(trade: TradeStream.Trade) {
+        ticks.update { old ->
+            val known = old[trade.symbol]?.time
+            if (known != null && trade.time < known) old else old + (trade.symbol to Tick(trade.price, trade.time, trade.time))
+        }
+        chart.onTrade(trade)
     }
 
     /** 거래일이 바뀌거나 종목이 늘면 등락률 기준인 전일 종가를 받는다. */
     private suspend fun loadBases() {
         val missing = combine(ticks, bases, _calendars, tracked) { ticks, bases, calendars, tracked ->
             tracked.mapNotNull { (symbol, country) ->
-                val day = ticks[symbol]?.let { tradingDay(calendars, country, it) }
+                val day = ticks[symbol]?.let { tradingDay(calendars, country, it.asOf) }
                 if (day == null || bases[symbol]?.day == day) null else Triple(symbol, country, day)
             }
         }
@@ -235,7 +250,7 @@ class Monitor(
     }
 
     private suspend fun previousClose(symbol: String, country: Country, day: LocalDate): BigDecimal? = try {
-        previousClose(toss.dailyCandles(symbol, BASE_CANDLES), country, day)
+        previousClose(toss.candles(symbol, "1d", BASE_CANDLES).candles, country, day)
     } catch (e: TossException.Api) {
         if (e.status == 404) null else throw e
     }
@@ -244,8 +259,8 @@ class Monitor(
     private fun tradingDay(
         calendars: Map<Country, Feed<MarketCalendar>>,
         country: Country?,
-        tick: Tick,
-    ): LocalDate? = tick.time?.let { calendars[country]?.value?.takeIf { it.covers(now()) }?.tradingDay(tick.time) }
+        at: Instant,
+    ): LocalDate? = calendars[country]?.value?.takeIf { it.covers(now()) }?.tradingDay(at)
 
     private suspend fun pollCalendar(country: Country, load: suspend () -> MarketCalendar) =
         poll({ change -> _calendars.update { it + (country to change(it.getValue(country))) } }, 1.hours, load)
@@ -258,11 +273,13 @@ class Monitor(
         val prices = toss.indexPrices(INDICES.keys.toList()).associateBy { it.symbol }
         return INDICES.mapNotNull { (symbol, name) ->
             val price = prices[symbol] ?: return@mapNotNull null
-            val day = price.timestamp?.let { calendar?.tradingDay(it.toInstant()) }
+            // 장외에는 시각이 없을 수 있다. 그때는 지금까지 마지막으로 시작한 거래일의 값이다.
+            val day = calendar?.tradingDay(price.timestamp?.toInstant() ?: now())
             val close = day?.let {
                 val base = indexBases[symbol]?.takeIf { it.day == day }
                     ?: Base(day, previousClose(toss.indexDailyCandles(symbol, BASE_CANDLES), Country.KR, day))
-                        .also { indexBases[symbol] = it }
+                        // 지수에는 늘 전일 봉이 있으므로 없으면 다음 조회 때 다시 받는다.
+                        .also { if (it.close != null) indexBases[symbol] = it }
                 base.close
             }
             IndexQuote(name, price.lastPrice, close?.let { changeRate(price.lastPrice, it) })
@@ -288,20 +305,6 @@ class Monitor(
             val value = retrying(onFailure = { e -> update { it.failed(e) } }, load)
             update { Feed(value, fresh = true) }
             delay(interval)
-        }
-    }
-
-    /** 성공할 때까지 간격을 늘려 가며 다시 한다. 다시 해도 안 되는 오류면 던져서 세션 전체를 멈춘다. */
-    private suspend fun <T> retrying(onFailure: (TossException) -> Unit = {}, action: suspend () -> T): T {
-        var failures = 0
-        while (true) {
-            try {
-                return action()
-            } catch (e: TossException) {
-                if (e.isPermanent) throw e
-                onFailure(e)
-                delay(backoff(failures++))
-            }
         }
     }
 

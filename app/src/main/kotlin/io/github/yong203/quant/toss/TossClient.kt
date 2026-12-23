@@ -22,15 +22,20 @@ class TossClient(private val api: TossApi, private val tokens: TokenManager) {
         ),
     )
 
-    /** 최신순 일봉. */
-    suspend fun dailyCandles(symbol: String, count: Int): List<Candle> = get(
+    /** [interval]은 `1m`이나 `1d`. [count]는 [MAX_CANDLES]개까지. [before]는 이전 응답의 `nextBefore`. */
+    suspend fun candles(symbol: String, interval: String, count: Int, before: String? = null): CandlePage = get(
         ApiRequest(
             "api/v1/candles",
             RateGroup.MARKET_DATA_CHART,
             CandlePage.serializer(),
-            mapOf("symbol" to symbol, "interval" to "1d", "count" to "$count"),
+            buildMap {
+                put("symbol", symbol)
+                put("interval", interval)
+                put("count", "$count")
+                before?.let { put("before", it) }
+            },
         ),
-    ).candles
+    )
 
     suspend fun indexPrices(symbols: List<String>): List<IndexPrice> = get(
         ApiRequest(
@@ -92,6 +97,7 @@ class TossClient(private val api: TossApi, private val tokens: TokenManager) {
 
     companion object {
         const val MAX_SYMBOLS = 200
+        const val MAX_CANDLES = 200
         private val ACCOUNTS =
             ApiRequest("api/v1/accounts", RateGroup.ACCOUNT, ListSerializer(Account.serializer()))
     }

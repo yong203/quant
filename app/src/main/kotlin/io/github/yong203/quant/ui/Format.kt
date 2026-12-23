@@ -37,5 +37,7 @@ fun formatPoint(value: BigDecimal): String = format("#,##0.00", value)
 
 fun formatQuantity(value: BigDecimal): String = format("#,##0.######", value) + "주"
 
+fun formatVolume(value: BigDecimal): String = format("#,##0", value)
+
 private fun format(pattern: String, value: BigDecimal): String =
     DecimalFormat(pattern).apply { roundingMode = RoundingMode.HALF_UP }.format(value)

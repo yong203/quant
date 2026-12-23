@@ -1,5 +1,7 @@
 package io.github.yong203.quant.monitor
 
+import io.github.yong203.quant.candle
+import io.github.yong203.quant.candlePage
 import io.github.yong203.quant.toss.CalendarPage
 import io.github.yong203.quant.toss.CandlePage
 import io.github.yong203.quant.toss.Country
@@ -83,6 +85,12 @@ class MarketCalendarTest {
     }
 
     @Test
+    fun `지수 일봉처럼 장 시작 시각으로 적혀도 거래일을 맞게 읽는다`() {
+        val candles = candles("2026-03-25T09:00:00+09:00" to "2812", "2026-03-24T09:00:00+09:00" to "2798")
+        assertEquals(BigDecimal("2798"), previousClose(candles, Country.KR, LocalDate.parse("2026-03-25")))
+    }
+
+    @Test
     fun `등락률을 소수 비율로 계산한다`() {
         assertEquals(0, BigDecimal("-0.02").compareTo(changeRate(BigDecimal("98"), BigDecimal("100"))))
         assertNull(changeRate(BigDecimal.ONE, BigDecimal.ZERO))
@@ -92,9 +100,7 @@ class MarketCalendarTest {
     private fun MarketCalendar.at(at: String) = status(OffsetDateTime.parse(at).toInstant())
 
     private fun candles(vararg bars: Pair<String, String>) = tossJson.decodeFromString<CandlePage>(
-        bars.joinToString(",", """{"candles":[""", "]}") { (time, close) ->
-            """{"timestamp":"$time","closePrice":"$close","currency":"KRW"}"""
-        },
+        candlePage(bars.map { (time, close) -> candle(time, close) }),
     ).candles
 
     private fun krCalendar(previous: String, today: String, next: String) =

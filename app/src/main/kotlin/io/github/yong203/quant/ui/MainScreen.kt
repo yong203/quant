@@ -19,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -32,6 +33,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import io.github.yong203.quant.monitor.Chart
+import io.github.yong203.quant.monitor.ChartInterval
+import io.github.yong203.quant.monitor.ChartTarget
 import io.github.yong203.quant.monitor.Connection
 import io.github.yong203.quant.monitor.Monitor
 import io.github.yong203.quant.monitor.Quote
@@ -115,7 +119,9 @@ private fun TopBar(monitor: Monitor, connection: Connection, onOpenSettings: () 
         usdKrw.value?.let { Text("원/달러 ${formatPoint(it)}", Modifier.dimmedUnless(usdKrw.fresh)) }
         for ((country, name) in listOf(Country.KR to "국내", Country.US to "미국")) {
             val calendar = calendars.getValue(country)
-            Text("$name ${calendar.value?.status(now) ?: "확인 중"}", Modifier.dimmedUnless(calendar.fresh))
+            // 멈춘 동안에는 달력도 조회하지 않으므로 확인 중이라고 하지 않는다.
+            val status = calendar.value?.status(now) ?: if (connection is Connection.Blocked) continue else "확인 중"
+            Text("$name $status", Modifier.dimmedUnless(calendar.fresh))
         }
         Spacer(Modifier.weight(1f))
         ConnectionLabel(connection)
@@ -145,6 +151,7 @@ private fun Panels(monitor: Monitor, watchlist: Watchlist, catalog: StockCatalog
     val watched by watchlist.stocks.collectAsState()
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
+    var interval by rememberSaveable { mutableStateOf(ChartInterval.DAY) }
 
     Row(Modifier.fillMaxSize()) {
         Column(Modifier.width(440.dp).fillMaxHeight()) {
@@ -163,12 +170,23 @@ private fun Panels(monitor: Monitor, watchlist: Watchlist, catalog: StockCatalog
         val held = holdings.value?.items.orEmpty().mapNotNull { item ->
             item.country?.let { Stock(item.symbol, item.name, it) }
         }
-        SelectedStock((watched + held).find { it.symbol == selected }, quotes, live)
+        val stock = (watched + held).find { it.symbol == selected }
+        LaunchedEffect(stock?.symbol, stock?.country, interval) {
+            monitor.chart.select(stock?.let { ChartTarget(it.symbol, it.country, interval) })
+        }
+        SelectedStock(stock, quotes, live, monitor.chart, interval, onIntervalChange = { interval = it })
     }
 }
 
 @Composable
-private fun SelectedStock(stock: Stock?, quotes: Map<String, Quote>, live: Boolean) {
+private fun SelectedStock(
+    stock: Stock?,
+    quotes: Map<String, Quote>,
+    live: Boolean,
+    chart: Chart,
+    interval: ChartInterval,
+    onIntervalChange: (ChartInterval) -> Unit,
+) {
     if (stock == null) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("왼쪽에서 종목을 고르세요.") }
         return
@@ -188,5 +206,6 @@ private fun SelectedStock(stock: Stock?, quotes: Map<String, Quote>, live: Boole
                 }
             }
         }
+        ChartPanel(chart, stock, interval, onIntervalChange)
     }
 }

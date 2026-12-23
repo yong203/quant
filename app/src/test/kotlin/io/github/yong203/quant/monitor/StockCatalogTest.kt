@@ -66,7 +66,7 @@ class StockCatalogTest {
         listings = mapOf("KOSPI" to listOf(ListedStock("035720", "새 이름")))
         failingMarket = "KOSDAQ"
         val moved = catalog()
-        runCatching { moved.refresh() }
+        assertTrue(runCatching { moved.refresh() }.isFailure)
         assertEquals(listOf("새 이름"), moved.stocks.value.map { it.name })
 
         // 반대로 옮겨도 시장 순서가 아니라 받은 날짜로 고른다.
@@ -78,7 +78,7 @@ class StockCatalogTest {
         File(folder.root, "KOSPI.json").writeText(stale)
         failingMarket = "KOSPI"
         val back = catalog()
-        runCatching { back.refresh() }
+        assertTrue(runCatching { back.refresh() }.isFailure)
         assertEquals(listOf("더 새 이름"), back.stocks.value.map { it.name })
     }
 

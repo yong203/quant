@@ -97,7 +97,7 @@ fun previousClose(candles: List<Candle>, country: Country, tradingDay: LocalDate
         ?.second
 
 /** 일봉 시각은 거래일의 현지 자정이다. 다른 오프셋으로 표기돼 있으면 현지 시각으로 바꿔 날짜를 읽는다. */
-private fun Candle.date(country: Country): LocalDate =
+internal fun Candle.date(country: Country): LocalDate =
     if (timestamp.toLocalTime() == LocalTime.MIDNIGHT) {
         timestamp.toLocalDate()
     } else {

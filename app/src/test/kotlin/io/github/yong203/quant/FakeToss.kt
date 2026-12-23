@@ -130,3 +130,10 @@ suspend fun eventually(what: String = "condition", condition: () -> Boolean) = t
 } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
     throw AssertionError("timed out: $what", e)
 }
+
+fun candle(time: String, close: String, high: String = close, low: String = close, volume: String = "1") =
+    """{"timestamp":"$time","openPrice":"$close","highPrice":"$high","lowPrice":"$low","closePrice":"$close",
+        "volume":"$volume"}"""
+
+fun candlePage(candles: List<String>, nextBefore: String? = null) =
+    """{"candles":${candles.joinToString(",", "[", "]")},"nextBefore":${nextBefore?.let { "\"$it\"" }}}"""

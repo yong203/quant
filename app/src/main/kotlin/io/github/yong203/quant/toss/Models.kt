@@ -32,10 +32,18 @@ class Price(val symbol: String, val timestamp: Time?, val lastPrice: Decimal)
 class IndexPrice(val symbol: String, val timestamp: Time?, val lastPrice: Decimal)
 
 @Serializable
-class Candle(val timestamp: Time, val closePrice: Decimal)
+class Candle(
+    val timestamp: Time,
+    val openPrice: Decimal,
+    val highPrice: Decimal,
+    val lowPrice: Decimal,
+    val closePrice: Decimal,
+    val volume: Decimal,
+)
 
+/** 최신순 봉. [nextBefore]는 더 오래된 봉을 받을 때 그대로 넘기는 값이고 마지막 페이지면 null이다. */
 @Serializable
-class CandlePage(val candles: List<Candle>)
+class CandlePage(val candles: List<Candle>, val nextBefore: String?)
 
 @Serializable
 class ExchangeRate(val midRate: Decimal)

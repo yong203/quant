@@ -1,6 +1,8 @@
 package io.github.yong203.quant.monitor
 
 import io.github.yong203.quant.FakeToss
+import io.github.yong203.quant.candle
+import io.github.yong203.quant.candlePage
 import io.github.yong203.quant.eventually
 import io.github.yong203.quant.json
 import io.github.yong203.quant.monitor.MarketCalendarTest.Companion.krDay
@@ -41,7 +43,7 @@ class MonitorTest {
     private lateinit var monitor: Monitor
 
     @Volatile private var now = Instant.parse("2026-03-25T01:00:00Z")
-    @Volatile private var krPrice = "72000" to "2026-03-25T09:30:00+09:00"
+    @Volatile private var krPrice: Pair<String, String?> = "72000" to "2026-03-25T09:30:00+09:00"
 
     @Before
     fun setUp() {
@@ -62,7 +64,7 @@ class MonitorTest {
             } else {
                 json(result(symbols.joinToString(",", "[", "]") {
                     val (price, time) = if (it == "AAPL") "178.5" to "2026-03-25T22:30:00+09:00" else krPrice
-                    """{"symbol":"$it","timestamp":"$time","lastPrice":"$price","currency":"KRW"}"""
+                    """{"symbol":"$it","timestamp":${time?.let { t -> "\"$t\"" }},"lastPrice":"$price","currency":"KRW"}"""
                 }))
             }
         }
@@ -71,11 +73,11 @@ class MonitorTest {
             json(result(candles("99999", close)))
         }
         for (index in listOf("KOSPI", "KOSDAQ")) {
-            server.replies["/api/v1/market-indicators/$index/candles"] = { json(result(candles("99999", "2000"))) }
+            server.replies["/api/v1/market-indicators/$index/candles"] = { json(result(candles("99999", "2000", "09:00"))) }
         }
         server.replies["/api/v1/market-indicators/prices"] = {
             json(result("""[{"symbol":"KOSPI","timestamp":"2026-03-25T09:30:00+09:00","lastPrice":"2020"},
-                {"symbol":"KOSDAQ","timestamp":null,"lastPrice":"845.32"}]"""))
+                {"symbol":"KOSDAQ","timestamp":"2026-03-25T09:30:00+09:00","lastPrice":"1980"}]"""))
         }
         server.replies["/api/v1/exchange-rate"] = { json(result("""{"rate":"1380.5","midRate":"1375"}""")) }
         server.replies["/api/v1/stocks/all"] = { json(result("[]")) }
@@ -100,7 +102,7 @@ class MonitorTest {
         eventually { monitor.indices.value.fresh && monitor.usdKrw.value.fresh }
         val (kospi, kosdaq) = monitor.indices.value.value!!
         assertRate("0.01", kospi.changeRate)
-        assertNull(kosdaq.changeRate)
+        assertRate("-0.01", kosdaq.changeRate)
         assertEquals(BigDecimal("1375"), monitor.usdKrw.value.value)
         val holdings = monitor.holdings.value.value!!
         assertEquals(BigDecimal("218.43"), holdings.profitLoss.amountAfterCost.usd)
@@ -207,8 +209,10 @@ class MonitorTest {
         now = Instant.parse("2026-03-27T01:00:00Z")
         krPrice = "75000" to "2026-03-27T10:00:00+09:00"
         server.replies["/api/v1/candles"] = {
-            json(result("""{"candles":[{"timestamp":"2026-03-26T00:00:00+09:00","closePrice":"60000"},
-                {"timestamp":"2026-03-25T00:00:00+09:00","closePrice":"50000"}]}"""))
+            json(result(candlePage(listOf(
+                candle("2026-03-26T00:00:00+09:00", "60000"),
+                candle("2026-03-25T00:00:00+09:00", "50000"),
+            ))))
         }
         server.replies["/api/v1/market-calendar/KR"] = { json("{}", 500) }
         val again = start()
@@ -221,6 +225,73 @@ class MonitorTest {
             json(result(page(krDay("2026-03-26"), krDay("2026-03-27"), krDay("2026-03-30"))))
         }
         assertRate("0.25", quote("005930"))
+        again.cancelAndJoin()
+    }
+
+    @Test
+    fun `장 시작 전에 지수의 시각이 있으면 전 영업일의 등락률을 보인다`() = beforeOpen("\"2026-03-24T15:30:00+09:00\"")
+
+    @Test
+    fun `장 시작 전에 지수의 시각이 없어도 전 영업일의 등락률을 보인다`() = beforeOpen("null")
+
+    private fun beforeOpen(timestamp: String) {
+        now = Instant.parse("2026-03-24T17:07:00Z") // 한국 시각 25일 02:07
+        server.replies["/api/v1/market-indicators/prices"] = {
+            json(result("""[{"symbol":"KOSPI","timestamp":$timestamp,"lastPrice":"2020"}]"""))
+        }
+        server.replies["/api/v1/market-indicators/KOSPI/candles"] = {
+            json(result(candlePage(listOf(
+                candle("2026-03-24T09:00:00+09:00", "2020"),
+                candle("2026-03-23T09:00:00+09:00", "2000"),
+                candle("2026-03-20T09:00:00+09:00", "1000"),
+            ))))
+        }
+        running {
+            eventually { monitor.indices.value.fresh }
+            assertRate("0.01", monitor.indices.value.value!!.single().changeRate)
+        }
+    }
+
+    @Test
+    fun `시각이 없는 종목 시세는 받은 때의 거래일로 계산하고 새 체결을 막지 않는다`() {
+        now = Instant.parse("2026-03-25T14:00:00Z") // 한국 시각 25일 23:00
+        krPrice = "72000" to null
+        running {
+            live()
+            assertRate("0.0055866", quote("005930"))
+            // 받은 때보다 이른 체결이어도 순서 비교에 받은 시각을 쓰지 않으므로 반영한다.
+            trade("73032", "2026-03-25T19:59:00+09:00")
+            assertRate("0.02", quote("005930") { it.price == BigDecimal("73032") })
+        }
+    }
+
+    @Test
+    fun `지수 일봉을 한 번 비어 있게 받아도 다음 조회에서 등락률을 채운다`() {
+        val candles = server.replies.getValue("/api/v1/market-indicators/KOSPI/candles")
+        server.replies["/api/v1/market-indicators/KOSPI/candles"] = { json(result(candlePage(emptyList()))) }
+        running {
+            eventually { monitor.indices.value.fresh }
+            assertNull(monitor.indices.value.value!!.first().changeRate)
+            server.replies["/api/v1/market-indicators/KOSPI/candles"] = candles
+            monitor.restart()
+            eventually("index rate") { monitor.indices.value.value!!.first().changeRate != null }
+        }
+    }
+
+    @Test
+    fun `지수도 옛 달력으로는 등락률을 계산하지 않는다`() = runBlocking {
+        val job = start()
+        eventually { monitor.indices.value.fresh }
+        job.cancelAndJoin()
+        now = Instant.parse("2026-03-27T01:00:00Z")
+        server.replies["/api/v1/market-calendar/KR"] = { json("{}", 500) }
+        server.replies["/api/v1/market-indicators/prices"] = {
+            json(result("""[{"symbol":"KOSPI","timestamp":"2026-03-27T10:00:00+09:00","lastPrice":"2100"}]"""))
+        }
+        val again = start()
+        eventually { monitor.indices.value.fresh }
+        assertEquals(BigDecimal("2100"), monitor.indices.value.value!!.single().price)
+        assertNull(monitor.indices.value.value!!.single().changeRate)
         again.cancelAndJoin()
     }
 
@@ -274,9 +345,9 @@ class MonitorTest {
     private fun result(body: String) = """{"result":$body}"""
 
     /** 25일 봉은 [current], 24일 봉은 [previous]. */
-    private fun candles(current: String, previous: String) =
-        """{"candles":[{"timestamp":"2026-03-25T00:00:00+09:00","closePrice":"$current"},
-            {"timestamp":"2026-03-24T00:00:00+09:00","closePrice":"$previous"}],"nextBefore":null}"""
+    private fun candles(current: String, previous: String, time: String = "00:00") = candlePage(
+        listOf(candle("2026-03-25T$time:00+09:00", current), candle("2026-03-24T$time:00+09:00", previous)),
+    )
 
     private companion object {
         /** 스펙의 보유 주식 예시에서 AAPL만 남긴 것. */
