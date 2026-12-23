@@ -26,6 +26,8 @@ import io.github.yong203.quant.monitor.CardView
 import io.github.yong203.quant.monitor.Measure
 import io.github.yong203.quant.monitor.PERIODS
 
+private val OPTION_WIDTH = 144.dp
+
 /** 카드에 보일 기간과 항목을 고르는 메뉴. 바깥을 누를 때까지 열려 있다. */
 @Composable
 fun CardViewMenu(view: CardView, onChange: (CardView) -> Unit) {
@@ -42,7 +44,9 @@ fun CardViewMenu(view: CardView, onChange: (CardView) -> Unit) {
         ) {
             Row(Modifier.padding(horizontal = 8.dp)) {
                 Options("기간", PERIODS, view.periods, { "${it}일" }) { onChange(view.toggle(it)) }
-                Options("항목", Measure.entries, view.measures, { it.title }) { onChange(view.toggle(it)) }
+                val (domestic, common) = Measure.entries.partition { it.domestic }
+                Options("항목", common, view.measures, { it.title }) { onChange(view.toggle(it)) }
+                Options("국내 종목만", domestic, view.measures, { it.title }) { onChange(view.toggle(it)) }
             }
         }
     }
@@ -50,13 +54,13 @@ fun CardViewMenu(view: CardView, onChange: (CardView) -> Unit) {
 
 @Composable
 private fun <T> Options(title: String, all: List<T>, shown: List<T>, name: (T) -> String, onToggle: (T) -> Unit) {
-    Column(Modifier.width(128.dp)) {
+    Column(Modifier.width(OPTION_WIDTH)) {
         Label(title, Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
         for (item in all) {
             val checked = item in shown
             Row(
                 Modifier
-                    .width(128.dp)
+                    .width(OPTION_WIDTH)
                     .height(TOUCH)
                     .toggleable(checked, role = Role.Checkbox) { onToggle(item) }
                     .padding(horizontal = 8.dp),

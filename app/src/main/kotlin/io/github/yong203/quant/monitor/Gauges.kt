@@ -11,42 +11,6 @@ val PERIODS = listOf(20, 40, 60, 120, 240)
 private const val RATE_PERIOD = 20
 
 /**
- * 하루치 순매수 거래량.
- *
- * @property day 거래일의 epoch day.
- * @property confirmed 거짓이면 장중 잠정치다.
- * @property volume 같은 기록에서 구한 그날 전체 거래량. 잠정치처럼 알 수 없으면 null.
- */
-class InvestorFlow(
-    val day: Long,
-    val foreigner: BigDecimal,
-    val institution: BigDecimal,
-    val confirmed: Boolean,
-    val volume: BigDecimal?,
-)
-
-/**
- * 한 종목의 일별 기록.
- *
- * @property day 조회할 때의 거래일.
- * @property finished 조회할 때 [day]의 장이 모두 끝나 있었는지. 거짓이면 [day]의 거래량은 하루치가 아니다.
- * @property bars 오래된 순서.
- * @property flows 오래된 순서. 투자자별 기록이 없는 시장이면 null.
- * @property olderBars 더 오래된 봉을 이어 받을 때 쓸 값. 필요한 만큼 받았으면 null. [olderFlows]도 같다.
- */
-class History(
-    val day: LocalDate,
-    val finished: Boolean,
-    val bars: List<Bar>,
-    val flows: List<InvestorFlow>?,
-    val olderBars: String? = null,
-    val olderFlows: String? = null,
-) {
-    /** 거짓이면 아직 이어 받는 중이라 긴 기간은 비어 있을 수 있다. */
-    val complete get() = olderBars == null && olderFlows == null
-}
-
-/**
  * 어떤 값이 직전 n거래일 가운데 어디쯤인지.
  *
  * @property position 최저보다 낮으면 0, 가운데면 0.5, 최고보다 높으면 1. 같은 날은 절반으로 센다.
@@ -55,57 +19,66 @@ class History(
  */
 class Score(val position: Double, val level: Int, val z: Double?)
 
+/** 다 끝난 하루치가 아닌 오늘 값. */
+enum class Partial(val title: String) {
+    /** 나중에 확정되면서 달라질 수 있다. */
+    PROVISIONAL("잠정"),
+
+    /** 장이 끝날 때까지 커지기만 한다. */
+    INTRADAY("장중"),
+}
+
 /**
  * 계기판 한 열.
  *
  * @property scores [PERIODS] 순서. 날짜가 모자라면 null.
  * @property asOf 오늘이 아닌 거래일의 값이면 그 날짜.
- * @property provisional 장중 잠정치인지.
- * @property netShare 투자자 열에서 [scores]가 비교한 값. 그날 거래량 가운데 순매수의 소수 비율이고, 없으면 null.
+ * @property partial 다 끝난 하루치면 null.
+ * @property value [scores]가 비교한 소수 비율. 가격과 거래량처럼 비율이 아니거나 값이 없으면 null.
  */
 class Gauge(
     val scores: List<Score?>,
     val asOf: LocalDate? = null,
-    val provisional: Boolean = false,
-    val netShare: Double? = null,
+    val partial: Partial? = null,
+    val value: Double? = null,
 )
 
 /**
- * @property foreigner 투자자별 기록이 없는 시장이면 null. [institution]도 같다.
  * @property volumeRate 장중에 오늘 거래량이 직전 20거래일 평균의 몇 배인지. 장이 끝났으면 null.
  */
-class Gauges(
-    val price: Gauge,
-    val volume: Gauge,
-    val foreigner: Gauge?,
-    val institution: Gauge?,
-    val volumeRate: BigDecimal?,
-)
+class Gauges(val columns: Map<Measure, Gauge>, val volumeRate: BigDecimal?)
 
 private val EMPTY = Gauge(PERIODS.map { null })
+
+/** 하루의 값. */
+private class DayValue(val day: Long, val value: Double, val partial: Partial? = null)
 
 /**
  * @param price 현재가. [priceDay]는 그 시세가 속한 거래일.
  * @param today 지금의 거래일. 알 수 없으면 null이고, 그때는 어떤 값도 오늘 것으로 보지 않는다.
- * @param hasFlows [history]를 받기 전에 투자자 열을 둘지.
+ * @param measures 그 종목의 시장에 있는 항목. 아직 받지 못한 항목은 빈 계기판이다.
  */
 fun gauges(
-    history: History?,
+    history: History,
     price: BigDecimal?,
     priceDay: LocalDate?,
     today: LocalDate?,
-    hasFlows: Boolean,
+    measures: Collection<Measure>,
 ): Gauges {
-    if (history == null) {
-        val flow = EMPTY.takeIf { hasFlows }
-        return Gauges(EMPTY, EMPTY, flow, flow, volumeRate = null)
-    }
+    val bars = history.bars.value
     return Gauges(
-        price = priceGauge(history, price, priceDay),
-        volume = volumeGauge(history, today),
-        foreigner = history.flows?.let { flowGauge(history, it, today, InvestorFlow::foreigner) },
-        institution = history.flows?.let { flowGauge(history, it, today, InvestorFlow::institution) },
-        volumeRate = volumeRate(history).takeIf { history.day == today },
+        columns = measures.associateWith { measure ->
+            when (measure) {
+                Measure.PRICE -> priceGauge(bars, price, priceDay, today)
+                Measure.CHANGE -> changeGauge(bars, price, priceDay, today)
+                Measure.RANGE -> gauge(ranges(bars, today), today)
+                Measure.VOLUME -> volumeGauge(bars, today)
+                Measure.INDIVIDUAL, Measure.FOREIGNER, Measure.INSTITUTION, Measure.PENSION, Measure.PROGRAM ->
+                    gauge(netShares(history, measure, today), today)
+                Measure.FOREIGN_HOLDING, Measure.SHORT_SELLING, Measure.CREDIT -> gauge(rates(history, measure), today)
+            }
+        },
+        volumeRate = bars?.takeIf { it.day == today }?.let(::volumeRate),
     )
 }
 
@@ -140,57 +113,96 @@ private fun scores(value: Double, previous: List<Double>): List<Score?> = PERIOD
     if (previous.size < count) null else score(value, previous.takeLast(count))
 }
 
-private fun priceGauge(history: History, price: BigDecimal?, day: LocalDate?): Gauge {
-    // 기록보다 새 거래일의 시세면 그 전날의 확정된 종가가 아직 없다.
-    if (price == null || day == null || day > history.day) return EMPTY
-    val closes = history.bars.filter { it.key < day.toEpochDay() }.map { it.close.toDouble() }
-    return Gauge(scores(price.toDouble(), closes))
+/** 마지막 날을 그 전의 확정된 날들과 비교한다. */
+private fun gauge(days: List<DayValue>, today: LocalDate?): Gauge {
+    val last = days.lastOrNull() ?: return EMPTY
+    val previous = days.dropLast(1).filter { it.partial == null }.map { it.value }
+    return Gauge(scores(last.value, previous), asOf(last.day, today), last.partial, last.value)
+}
+
+/** 시세의 거래일 [day]보다 앞선 봉. 기록보다 새 거래일의 시세면 그 전날의 확정된 종가가 아직 없어 null이다. */
+private fun barsBefore(bars: Daily<Bar>?, day: LocalDate?): List<Bar>? =
+    if (bars == null || day == null || day > bars.day) null else bars.items.filter { it.key < day.toEpochDay() }
+
+/** 새 거래일에 아직 체결이 없으면 시세는 전 거래일 [day]의 것이다. */
+private fun priceGauge(bars: Daily<Bar>?, price: BigDecimal?, day: LocalDate?, today: LocalDate?): Gauge {
+    val previous = barsBefore(bars, day)
+    if (price == null || day == null || previous == null) return EMPTY
+    return Gauge(scores(price.toDouble(), previous.map { it.close.toDouble() }), asOf(day.toEpochDay(), today))
+}
+
+/** 봉마다 바로 전 거래일의 종가로 나눈 값. 전날 봉이 없는 첫 봉은 뺀다. */
+private fun perPreviousClose(bars: List<Bar>, value: (Bar, previousClose: Double) -> Double): List<Pair<Bar, Double>> =
+    bars.zipWithNext().mapNotNull { (before, bar) ->
+        before.close.toDouble().takeIf { it > 0 }?.let { bar to value(bar, it) / it }
+    }
+
+private fun changeGauge(bars: Daily<Bar>?, price: BigDecimal?, day: LocalDate?, today: LocalDate?): Gauge {
+    val previous = barsBefore(bars, day)
+    val close = previous?.lastOrNull()?.close?.toDouble()?.takeIf { it > 0 }
+    if (price == null || day == null || close == null) return EMPTY
+    val change = (price.toDouble() - close) / close
+    val changes = perPreviousClose(previous) { bar, before -> bar.close.toDouble() - before }
+    return Gauge(scores(change, changes.map { it.second }), asOf(day.toEpochDay(), today), value = change)
+}
+
+/** 오늘 것은 장중에도 쓴다. 거래일이 바뀐 뒤에 남은 전날의 덜 끝난 값은 쓰지 않는다. */
+private fun ranges(bars: Daily<Bar>?, today: LocalDate?): List<DayValue> {
+    if (bars == null) return emptyList()
+    val last = bars.day.toEpochDay()
+    return perPreviousClose(bars.items) { bar, _ -> (bar.high - bar.low).toDouble() }.mapNotNull { (bar, range) ->
+        when {
+            bar.key < last || bar.key == last && bars.finished -> DayValue(bar.key, range)
+            bar.key == today?.toEpochDay() -> DayValue(bar.key, range, Partial.INTRADAY)
+            else -> null
+        }
+    }
 }
 
 /** 장중의 거래량은 하루치가 아니므로 마지막으로 끝난 거래일을 그 전과 비교한다. */
-private fun volumeGauge(history: History, today: LocalDate?): Gauge {
-    val last = history.day.toEpochDay()
-    val volumes = history.bars.filter { it.key < last || history.finished && it.key == last }
+private fun volumeGauge(bars: Daily<Bar>?, today: LocalDate?): Gauge {
+    if (bars == null) return EMPTY
+    val last = bars.day.toEpochDay()
+    val volumes = bars.items.filter { it.key < last || bars.finished && it.key == last }
         .mapNotNull { bar -> bar.volume?.let { bar.key to it.toDouble() } }
     val (day, volume) = volumes.lastOrNull() ?: return EMPTY
     return Gauge(scores(volume, volumes.dropLast(1).map { it.second }), asOf(day, today))
 }
 
-private fun volumeRate(history: History): BigDecimal? {
-    if (history.finished) return null
-    val today = history.day.toEpochDay()
-    val volume = history.bars.find { it.key == today }?.volume ?: return null
-    val previous = history.bars.filter { it.key < today }.mapNotNull { it.volume?.toDouble() }.takeLast(RATE_PERIOD)
+private fun volumeRate(bars: Daily<Bar>): BigDecimal? {
+    if (bars.finished) return null
+    val today = bars.day.toEpochDay()
+    val volume = bars.items.find { it.key == today }?.volume ?: return null
+    val previous = bars.items.filter { it.key < today }.mapNotNull { it.volume?.toDouble() }.takeLast(RATE_PERIOD)
     val average = previous.average()
     return if (previous.size < RATE_PERIOD || average == 0.0) null else BigDecimal(volume.toDouble() / average)
 }
 
-/**
- * 순매수를 그날 거래량으로 나눠 비교한다. 확정된 날은 순매수와 같은 기록의 거래량을 써서 액면분할에도 비율이 어긋나지 않는다.
- * 잠정치는 오늘 것만 일봉 거래량으로 나눠 쓰고, 쓸 수 없으면 마지막 확정일을 쓴다.
- */
-private fun flowGauge(
-    history: History,
-    flows: List<InvestorFlow>,
-    today: LocalDate?,
-    net: (InvestorFlow) -> BigDecimal,
-): Gauge {
-    val todayVolume = history.bars.find { it.key == today?.toEpochDay() }?.volume
-    val shares = flows.mapNotNull { flow ->
-        val volume = when {
-            flow.confirmed -> flow.volume
-            flow.day == today?.toEpochDay() -> todayVolume
-            else -> null
-        }
-        volume?.takeIf { it.signum() > 0 }?.let { flow to net(flow).toDouble() / it.toDouble() }
+private fun History.days(source: Source) = trends[source]?.value?.items.orEmpty()
+
+/** 순매수를 그날 거래량으로 나눈 값. 잠정치는 오늘 것만 쓴다. */
+private fun netShares(history: History, measure: Measure, today: LocalDate?): List<DayValue> {
+    val investors = history.days(Source.INVESTORS).associateBy { it.key }
+    val todayKey = today?.toEpochDay()
+    val todayBar = history.bars.value?.items?.find { it.key == todayKey }
+
+    // 확정된 날은 투자자별 기록의 거래량을 써서 액면분할에도 비율이 어긋나지 않는다.
+    fun volume(day: Long): BigDecimal? {
+        val confirmed = investors[day]?.takeIf { it.confirmed }
+        return if (confirmed != null) confirmed.volume else todayBar?.volume?.takeIf { day == todayKey }
     }
-    val (flow, share) = shares.lastOrNull() ?: return EMPTY
-    return Gauge(
-        scores = scores(share, shares.dropLast(1).map { it.second }),
-        asOf = asOf(flow.day, today),
-        provisional = !flow.confirmed,
-        netShare = share,
-    )
+    return history.days(measure.sources.last()).mapNotNull { day ->
+        val net = day.values[measure] ?: return@mapNotNull null
+        val volume = volume(day.key)?.takeIf { it.signum() > 0 } ?: return@mapNotNull null
+        if (!day.confirmed && day.key != todayKey) return@mapNotNull null
+        DayValue(day.key, net.toDouble() / volume.toDouble(), Partial.PROVISIONAL.takeUnless { day.confirmed })
+    }
 }
+
+/** 토스가 비율로 주는 값. 비어 있는 날은 0이 아니라 없는 날이다. */
+private fun rates(history: History, measure: Measure): List<DayValue> =
+    history.days(measure.sources.last()).mapNotNull { day ->
+        day.values[measure]?.let { DayValue(day.key, it.toDouble()) }
+    }
 
 private fun asOf(day: Long, today: LocalDate?): LocalDate? = LocalDate.ofEpochDay(day).takeIf { it != today }

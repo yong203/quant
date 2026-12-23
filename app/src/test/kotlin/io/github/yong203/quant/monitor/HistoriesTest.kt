@@ -25,7 +25,6 @@ import mockwebserver3.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -52,13 +51,16 @@ class HistoriesTest {
 
     @Test
     fun `국내는 투자자별 기록까지 받고 개인이 비면 잠정치로 본다`() = running(histories()) { histories ->
-        eventually { histories.state.value.values.count { it.fresh } == 2 }
-        val flows = histories.state.value.getValue("005930").value!!.flows!!
-        assertEquals(listOf(true, false), flows.map { it.confirmed })
-        assertEquals(listOf(BigDecimal("12"), null), flows.map { it.volume }) // 네 분류의 매수 합
-        assertEquals(BigDecimal("-500"), flows.last().foreigner)
-        assertEquals(BigDecimal("37900"), flows.last().institution)
-        assertNull(histories.state.value.getValue("AAPL").value!!.flows)
+        eventually { histories.allFresh() }
+        val days = histories.of("005930")[Source.INVESTORS].value!!.items.map { it as TrendDay }
+        assertEquals(listOf(true, false), days.map { it.confirmed })
+        assertEquals(listOf(BigDecimal("12"), null), days.map { it.volume }) // 네 분류의 매수 합
+        assertEquals(BigDecimal("-500"), days.last().values[Measure.FOREIGNER])
+        assertEquals(BigDecimal("37900"), days.last().values[Measure.INSTITUTION])
+        assertEquals(listOf(BigDecimal("1"), null), days.map { it.values[Measure.INDIVIDUAL] })
+        assertEquals(listOf(BigDecimal("-7"), null), days.map { it.values[Measure.PENSION] })
+        assertEquals(listOf(BigDecimal("0.5089"), null), days.map { it.values[Measure.FOREIGN_HOLDING] })
+        assertTrue(histories.of("AAPL").trends.isEmpty())
         assertEquals(1, server.requests.count { it.endsWith("/investor-trading") })
     }
 
@@ -72,31 +74,105 @@ class HistoriesTest {
 
     @Test
     fun `장이 끝나면 간격을 기다리지 않고 다시 받는다`() = running(histories()) { histories ->
-        eventually { histories.state.value.values.count { it.fresh } == 2 }
+        eventually { histories.allFresh() }
         day = day!!.copy(finished = true)
-        eventually { histories.state.value.values.all { it.value!!.finished } }
+        eventually { histories.feeds().all { it.value!!.finished } }
     }
 
     @Test
     fun `지난 종가가 바뀌었으면 수정주가가 섞이지 않게 모두 새로 받는다`() = running(histories(refresh = 100.milliseconds)) { histories ->
-        eventually { histories.state.value.values.count { it.fresh } == 2 }
+        eventually { histories.allFresh() }
         closes = listOf("50", "45", "40")
         eventually { counts.count { it == "AAPL 200" } == 2 }
-        eventually { histories.state.value.getValue("AAPL").value!!.bars.map { it.close.toInt() } == listOf(40, 45, 50) }
+        eventually { histories.of("AAPL").bars.value!!.items.map { it.close.toInt() } == listOf(40, 45, 50) }
     }
 
     @Test
-    fun `한 종목이 실패해도 다른 종목은 받고 풀리면 이어서 받는다`() {
-        stocks.value = mapOf("005930" to Country.KR, "AAPL" to Country.US)
-        server.replies["/api/v1/stocks/005930/investor-trading"] = { json("""{"error":{"code":"maintenance"}}""", 500) }
-        running(histories()) { histories ->
-            eventually { histories.state.value["AAPL"]?.fresh == true }
-            val failed = histories.state.value.getValue("005930")
-            assertTrue(failed.error is TossException.Api)
-            assertFalse(failed.fresh)
-            assertEquals(3, failed.value!!.bars.size) // 받은 봉은 보인다.
-            server.replies["/api/v1/stocks/005930/investor-trading"] = { json(result(FLOWS)) }
-            eventually { histories.state.value.getValue("005930").let { it.fresh && it.error == null } }
+    fun `한 조회가 실패해도 다른 항목과 다른 종목은 받고 풀리면 이어서 받는다`() {
+        stocks.value = mapOf("005930" to Country.KR, "000660" to Country.KR, "AAPL" to Country.US)
+        serveTrends("005930")
+        serveTrends("000660")
+        val path = "/api/v1/stocks/005930/short-selling"
+        val serve = server.replies.getValue(path)
+        server.replies[path] = { json("""{"error":{"code":"maintenance"}}""", 500) }
+        running(histories(), Measure.entries) { histories ->
+            eventually { histories.state.value["005930"]?.get(Source.SHORT_SELLING)?.error != null }
+            eventually { histories.feeds().count { it.fresh } == 10 }
+            val failed = histories.of("005930")
+            assertEquals(listOf(Measure.SHORT_SELLING), Measure.entries.filter(failed::hasFailed))
+            assertEquals(Measure.entries - Measure.SHORT_SELLING, Measure.entries.filter(failed::isFresh))
+            assertTrue(failed[Source.SHORT_SELLING].error is TossException.Api)
+            assertTrue(Measure.entries.none(histories.of("000660")::hasFailed))
+            server.replies[path] = serve
+            eventually { histories.allFresh(Measure.entries) }
+            assertFalse(histories.of("005930").hasFailed(Measure.SHORT_SELLING))
+        }
+    }
+
+    @Test
+    fun `켠 항목에 쓰는 기록만 받는다`() {
+        serveTrends("005930")
+        val expected = mapOf(
+            Measure.CHANGE to setOf("candles"),
+            Measure.PENSION to setOf("investor-trading"),
+            Measure.PROGRAM to setOf("candles", "investor-trading", "program-trades"),
+            Measure.SHORT_SELLING to setOf("short-selling"),
+            Measure.CREDIT to setOf("credit-trades"),
+        )
+        for ((measure, paths) in expected) {
+            server.requests.clear()
+            running(histories(), listOf(measure)) { histories ->
+                eventually { histories.state.value["005930"]?.isFresh(measure) == true }
+                delay(50)
+            }
+            assertEquals(measure.title, paths, asked())
+        }
+    }
+
+    @Test
+    fun `항목을 켜면 바로 받고 끄면 멈추며 켜 둔 다른 항목은 다시 받지 않는다`() {
+        stocks.value = mapOf("005930" to Country.KR)
+        serveTrends("005930")
+        running(histories(), listOf(Measure.PRICE, Measure.CREDIT)) { histories ->
+            eventually { histories.allFresh(listOf(Measure.PRICE, Measure.CREDIT)) }
+            assertEquals(setOf("candles", "credit-trades"), asked())
+            server.requests.clear()
+            histories.show(listOf(Measure.PRICE, Measure.SHORT_SELLING))
+            eventually { histories.state.value.getValue("005930")[Source.SHORT_SELLING].fresh }
+            eventually { !histories.of("005930")[Source.CREDIT].fresh }
+            assertEquals(setOf("short-selling"), asked())
+            // 다시 켜면 1시간 간격을 기다리지 않는다.
+            histories.show(listOf(Measure.PRICE, Measure.SHORT_SELLING, Measure.CREDIT))
+            eventually { histories.of("005930")[Source.CREDIT].fresh }
+            assertEquals(1, server.requests.count { it.endsWith("/short-selling") })
+            assertEquals(0, server.requests.count { it.endsWith("/candles") })
+        }
+    }
+
+    @Test
+    fun `장중에 바뀌지 않는 기록은 드물게 받는다`() {
+        stocks.value = mapOf("005930" to Country.KR)
+        serveTrends("005930")
+        running(histories(refresh = 50.milliseconds, rare = 1.hours), Measure.entries) {
+            eventually { server.requests.count { it.endsWith("/program-trades") } >= 4 }
+            assertEquals(1, server.requests.count { it.endsWith("/short-selling") })
+            assertEquals(1, server.requests.count { it.endsWith("/credit-trades") })
+        }
+    }
+
+    @Test
+    fun `프로그램은 차익과 비차익을 더하고 오늘 것은 장이 끝나야 확정이다`() {
+        stocks.value = mapOf("005930" to Country.KR)
+        serveTrends("005930")
+        running(histories(), Measure.entries) { histories ->
+            fun days(source: Source) = histories.of("005930")[source].value!!.items.map { it as TrendDay }
+            eventually { histories.allFresh(Measure.entries) }
+            assertEquals(listOf(BigDecimal("30"), BigDecimal("-5")), days(Source.PROGRAM).map { it.values[Measure.PROGRAM] })
+            assertEquals(listOf(true, false), days(Source.PROGRAM).map { it.confirmed })
+            assertEquals(listOf(BigDecimal("0.03215"), null), days(Source.SHORT_SELLING).map { it.values[Measure.SHORT_SELLING] })
+            assertEquals(listOf(null, BigDecimal("0.0042")), days(Source.CREDIT).map { it.values[Measure.CREDIT] })
+            day = day!!.copy(finished = true)
+            eventually { days(Source.PROGRAM).all { it.confirmed } }
         }
     }
 
@@ -109,16 +185,22 @@ class HistoriesTest {
             if (request.url.queryParameter("before") != null) firstSeen.await(10, TimeUnit.SECONDS)
             serve(request)
         }
+        val serveFlows = server.replies.getValue(FLOWS_PATH)
+        server.replies[FLOWS_PATH] = { request ->
+            if (request.url.queryParameter("until") != null) firstSeen.await(10, TimeUnit.SECONDS)
+            serveFlows(request)
+        }
         running(histories(refresh = 100.milliseconds)) { histories ->
             // 이어 받기 전에도 첫 묶음은 보인다.
-            eventually { histories.state.value["005930"]?.value?.let { it.bars.size == 200 && it.flows!!.size == 100 } == true }
+            eventually { histories.sizes() == listOf(200, 100) }
             firstSeen.countDown()
             eventually { asked.count { it.startsWith("flows 5 ") } >= 2 }
-            val history = histories.state.value.getValue("005930").value!!
-            assertTrue(history.complete)
+            eventually { asked.count { it.startsWith("bars 5 ") } >= 2 }
+            val history = histories.of("005930")
+            assertTrue(histories.feeds().all { it.value!!.older == null })
             val days = (259 downTo 0).map { LAST.minusDays(it.toLong()).toEpochDay() }
-            assertEquals(days, history.bars.map { it.key })
-            assertEquals(days, history.flows!!.map { it.day })
+            assertEquals(days, history.bars.value!!.items.map { it.key })
+            assertEquals(days, history[Source.INVESTORS].value!!.items.map { it.key })
             assertEquals(listOf("bars 200 null", "bars 60 2025-09-06", "bars 5 null"), asked.filter { it.startsWith("bars") }.distinct())
             assertEquals(
                 listOf("flows 100 null", "flows 100 2025-12-15", "flows 60 2025-09-06", "flows 5 null"),
@@ -136,14 +218,13 @@ class HistoriesTest {
             if (broken && request.url.queryParameter("until") == "2025-09-06") json("{}", 500) else serve(request)
         }
         running(histories()) { histories ->
-            eventually { histories.state.value["005930"]?.error != null }
-            val failed = histories.state.value.getValue("005930")
+            eventually { histories.state.value["005930"]?.get(Source.INVESTORS)?.error != null }
+            val failed = histories.of("005930")[Source.INVESTORS]
             assertFalse(failed.fresh)
-            assertFalse(failed.value!!.complete)
-            assertEquals(200, failed.value.flows!!.size)
+            assertEquals(200, failed.value!!.items.size)
+            assertEquals("2025-09-06", failed.value.older)
             broken = false
-            eventually { histories.state.value.getValue("005930").let { it.fresh && it.value!!.complete } }
-            assertEquals(260, histories.state.value.getValue("005930").value!!.flows!!.size)
+            eventually { histories.allFresh() && histories.sizes() == listOf(260, 260) }
             assertEquals(1, asked.count { it == "flows 100 null" })
         }
     }
@@ -152,23 +233,21 @@ class HistoriesTest {
     fun `상장한 지 얼마 안 된 종목은 있는 만큼 받고 끝낸다`() {
         servePages(days = 230)
         running(histories()) { histories ->
-            eventually { histories.state.value["005930"]?.value?.complete == true }
-            val history = histories.state.value.getValue("005930").value!!
-            assertEquals(listOf(230, 230), listOf(history.bars.size, history.flows!!.size))
+            eventually { histories.sizes() == listOf(230, 230) && histories.feeds().all { it.value!!.older == null } }
         }
     }
 
     @Test
     fun `계기판이 보이지 않으면 받지 않고 다시 보이면 바로 받는다`() = running(histories(refresh = 50.milliseconds)) { histories ->
-        eventually { histories.state.value.values.count { it.fresh } == 2 }
-        histories.show(false)
-        eventually { histories.state.value.values.none { it.fresh } }
+        eventually { histories.allFresh() }
+        histories.show(emptyList())
+        eventually { histories.feeds().none { it.fresh } }
         delay(200)
         val stopped = counts.size
         delay(1_500)
         assertEquals(stopped, counts.size)
-        histories.show(true)
-        eventually { histories.state.value.values.count { it.fresh } == 2 }
+        histories.show(DEFAULT_MEASURES)
+        eventually { histories.allFresh() }
         assertTrue(counts.size > stopped)
     }
 
@@ -181,17 +260,50 @@ class HistoriesTest {
         }
     }
 
-    private fun histories(refresh: Duration = 1.hours) =
-        Histories(server.client, stocks, { day }, spacing = 1.milliseconds, openRefresh = refresh, closedRefresh = refresh)
+    private fun histories(refresh: Duration = 1.hours, rare: Duration = refresh) = Histories(
+        server.client,
+        stocks,
+        { day },
+        spacing = 1.milliseconds,
+        openRefresh = refresh,
+        closedRefresh = refresh,
+        rareRefresh = rare,
+    )
 
-    private fun running(histories: Histories, check: suspend (Histories) -> Unit) = runBlocking {
-        histories.show(true)
+    private fun Histories.of(symbol: String) = state.value.getValue(symbol)
+
+    private fun Histories.feeds(): List<Feed<Daily<*>>> = state.value.values.flatMap { listOf(it.bars) + it.trends.values }
+
+    /** 모든 종목에서 [measures]에 쓰는 기록을 다 받았는지. */
+    private fun Histories.allFresh(measures: List<Measure> = DEFAULT_MEASURES) = stocks.value.all { (symbol, country) ->
+        measures.filter { it.covers(country) }.all { state.value[symbol]?.isFresh(it) == true }
+    }
+
+    /** 005930의 봉과 투자자별 기록의 개수. */
+    private fun Histories.sizes() = state.value["005930"]?.let { history ->
+        listOf(Source.BARS, Source.INVESTORS).map { history[it].value?.items?.size }
+    }
+
+    /** 요청한 경로의 마지막 부분. */
+    private fun asked() = server.requests.map { it.substringAfterLast('/') }.toSet()
+
+    private fun running(
+        histories: Histories,
+        measures: List<Measure> = DEFAULT_MEASURES,
+        check: suspend (Histories) -> Unit,
+    ) = runBlocking {
+        histories.show(measures)
         val job = launch(Dispatchers.Default) { histories.run() }
         try {
             check(histories)
         } finally {
             job.cancelAndJoin()
         }
+    }
+
+    private fun serveTrends(symbol: String) {
+        val bodies = mapOf("investor-trading" to FLOWS, "program-trades" to PROGRAM, "short-selling" to SHORT, "credit-trades" to CREDIT)
+        for ((name, body) in bodies) server.replies["/api/v1/stocks/$symbol/$name"] = { json(result(body)) }
     }
 
     /** 005930 하나만 두고 [days]일치를 요청한 개수와 위치대로 나눠 준다. 받은 요청을 돌려준다. */
@@ -232,7 +344,20 @@ class HistoriesTest {
             {"date":"2026-03-24","updatedAt":"2026-03-24T17:29:12+09:00",
              "individual":{"buyVolume":"2","sellVolume":"1","netBuyVolume":"1"},
              "foreigner":{"buyVolume":"2","sellVolume":"1","netBuyVolume":"1"},
-             "institution":{"buyVolume":"3","sellVolume":"1","netBuyVolume":"2"},
+             "institution":{"buyVolume":"3","sellVolume":"1","netBuyVolume":"2",
+              "breakdown":{"pensionFund":{"buyVolume":"1","sellVolume":"8","netBuyVolume":"-7"}}},
+             "foreignerHolding":{"holdingQuantity":"1","limitQuantity":"2","holdingRate":"0.5089"},
              "otherCorporation":{"buyVolume":"5","sellVolume":"1","netBuyVolume":"4"}}]}"""
+        const val PROGRAM = """{"nextUntil":null,"records":[
+            {"date":"2026-03-25","arbitrage":{"buyVolume":"5","sellVolume":"0","netBuyVolume":"5"},
+             "nonArbitrage":{"buyVolume":"0","sellVolume":"10","netBuyVolume":"-10"}},
+            {"date":"2026-03-24","arbitrage":{"buyVolume":"10","sellVolume":"0","netBuyVolume":"10"},
+             "nonArbitrage":{"buyVolume":"20","sellVolume":"0","netBuyVolume":"20"}}]}"""
+        const val SHORT = """{"nextUntil":null,"records":[
+            {"date":"2026-03-25","shortSellingVolume":"5","shortSellingVolumeRate":null},
+            {"date":"2026-03-24","shortSellingVolume":"5","shortSellingVolumeRate":"0.03215"}]}"""
+        const val CREDIT = """{"nextUntil":null,"records":[
+            {"date":"2026-03-24","marginLoan":{"balanceQuantity":"5","balanceRate":"0.0042"},"stockLoan":null},
+            {"date":"2026-03-23","marginLoan":null}]}"""
     }
 }

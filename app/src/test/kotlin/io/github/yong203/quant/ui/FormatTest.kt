@@ -1,5 +1,6 @@
 package io.github.yong203.quant.ui
 
+import io.github.yong203.quant.monitor.Measure
 import io.github.yong203.quant.toss.Country
 import java.math.BigDecimal
 import org.junit.Assert.assertEquals
@@ -22,9 +23,13 @@ class FormatTest {
         assertEquals("+1.3", formatZ(1.26))
         assertEquals("-14.1", formatZ(-14.1))
         assertEquals("0.0", formatZ(-0.04))
-        assertEquals("+3.2%", formatNetShare(0.0324))
-        assertEquals("-12.5%", formatNetShare(-0.125))
-        assertEquals("0.0%", formatNetShare(-0.0004))
+        assertEquals("+3.2%", formatValue(Measure.FOREIGNER, 0.0324))
+        assertEquals("-12.5%", formatValue(Measure.PROGRAM, -0.125))
+        assertEquals("0.0%", formatValue(Measure.INDIVIDUAL, -0.0004))
+        assertEquals("-0.04%", formatValue(Measure.PENSION, -0.0004))
+        assertEquals("0.00%", formatValue(Measure.CHANGE, -0.00004))
+        assertEquals("0.42%", formatValue(Measure.CREDIT, 0.0042))
+        assertEquals("50.89%", formatValue(Measure.FOREIGN_HOLDING, 0.5089))
         assertEquals("43%", formatShare(BigDecimal("0.4321")))
     }
 }

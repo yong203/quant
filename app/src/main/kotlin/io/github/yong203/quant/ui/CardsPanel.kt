@@ -60,7 +60,6 @@ import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
 
-private const val COLUMNS = 3
 val CARD_GAP = 4.dp
 
 /** 이보다 낮으면 계기판을 읽기 어려워 두 줄을 맞추지 않고 스크롤한다. */
@@ -72,24 +71,29 @@ private val CARD_PADDING = 4.dp
 private val SUMMARY_HEIGHT = 62.dp
 private val PROFIT_HEIGHT = 16.dp
 private val TITLE_HEIGHT = 18.dp
-private val NET_SHARE_HEIGHT = 16.dp
+private val VALUE_HEIGHT = 16.dp
+
+/** 세 글자 제목에 날짜가 붙은 열의 너비와, 제목이 한 글자 길 때마다 넓힐 너비. 남는 자리는 이 비율로 나눈다. */
+private const val COLUMN_WEIGHT = 69f
+private const val LETTER_WEIGHT = 10.5f
 
 private const val ZONE_GAP_DEGREES = 1.5f
 private val ARC_WIDTH = 9.dp
 private val NEEDLE_WIDTH = 2.dp
 
-private val INVESTORS = setOf(Measure.FOREIGNER, Measure.INSTITUTION)
-private val CardView.showsInvestors get() = measures.any { it in INVESTORS }
+/** 제목 아래에 비교한 값을 보이는 항목인지. 가격과 거래량은 비율이 아니라 보이지 않는다. */
+private val Measure.hasValue get() = this != Measure.PRICE && this != Measure.VOLUME
+private val CardView.showsValues get() = measures.any { it.hasValue }
 
 /** 계기판이 없는 카드의 높이. 손익이 있는 카드가 하나도 없으면 그 줄을 비워 두지 않는다. */
 private fun summaryCardHeight(hasProfit: Boolean): Dp =
     CARD_PADDING * 2 + SUMMARY_HEIGHT - if (hasProfit) 0.dp else PROFIT_HEIGHT
 
-/** 처음 구성의 높이 [full]에서 기간의 수와 순매수 비율의 유무만큼 높이거나 낮춘다. 계기판 하나의 높이는 그대로다. */
+/** 처음 구성의 높이 [full]에서 기간의 수와 제목 아래 값의 유무만큼 높이거나 낮춘다. 계기판 하나의 높이는 그대로다. */
 private fun cardHeight(full: Dp, view: CardView): Dp {
-    val header = CARD_PADDING * 2 + SUMMARY_HEIGHT + TITLE_HEIGHT + NET_SHARE_HEIGHT
+    val header = CARD_PADDING * 2 + SUMMARY_HEIGHT + TITLE_HEIGHT + VALUE_HEIGHT
     val period = (full - header) / DEFAULT_PERIODS.size
-    val unused = if (view.showsInvestors) 0.dp else NET_SHARE_HEIGHT
+    val unused = if (view.showsValues) 0.dp else VALUE_HEIGHT
     return full + period * (view.periods.size - DEFAULT_PERIODS.size) - unused
 }
 
@@ -101,7 +105,7 @@ fun CardsPanel(
     onOrderChange: (CardOrder) -> Unit,
     holdings: Feed<Holdings>,
     quotes: Map<String, Quote>,
-    histories: Map<String, Feed<History>>,
+    histories: Map<String, History>,
     markets: Map<Country, Feed<MarketStatus>>,
     today: Map<Country, LocalDate?>,
     live: Boolean,
@@ -133,7 +137,7 @@ fun CardsPanel(
                 summaryCardHeight(hasProfit = stocks.any { it.symbol in held })
             }
             LazyVerticalGrid(
-                columns = GridCells.Fixed(COLUMNS),
+                columns = GridCells.Fixed(view.cardsPerRow),
                 modifier = Modifier.fillMaxSize().cardDrag(drag),
                 state = grid,
                 contentPadding = PaddingValues(CARD_GAP),
@@ -148,7 +152,7 @@ fun CardsPanel(
                         itemFresh = holdings.fresh,
                         quote = quotes[stock.symbol],
                         live = live,
-                        history = histories[stock.symbol] ?: Feed(),
+                        history = histories[stock.symbol] ?: History(),
                         market = markets[stock.country] ?: Feed(),
                         today = today[stock.country],
                         view = view,
@@ -180,15 +184,17 @@ private fun StockCard(
     itemFresh: Boolean,
     quote: Quote?,
     live: Boolean,
-    history: Feed<History>,
+    history: History,
     market: Feed<MarketStatus>,
     today: LocalDate?,
     view: CardView,
     onClick: () -> Unit,
     modifier: Modifier,
 ) {
-    val gauges = remember(history.value, quote?.price, quote?.day, today, stock.country) {
-        gauges(history.value, quote?.price, quote?.day, today, hasFlows = stock.country == Country.KR)
+    // 국내에만 있는 항목은 미국 종목에 열을 만들지 않는다.
+    val measures = remember(view, stock.country) { view.measures.filter { it.covers(stock.country) } }
+    val gauges = remember(history, quote?.price, quote?.day, today, measures) {
+        gauges(history, quote?.price, quote?.day, today, measures)
     }
     CardContent(
         stock = stock,
@@ -198,17 +204,21 @@ private fun StockCard(
         live = live,
         market = market,
         gauges = gauges,
-        fresh = history.fresh,
+        isFresh = history::isFresh,
+        hasFailed = history::hasFailed,
         view = view,
         status = {
+            val records = measures.flatMap { it.sources }.distinct().map { history[it] }
             when {
-                !view.hasGauges -> {}
-                history.error != null -> SmallText("지표를 받지 못함", MaterialTheme.colorScheme.error)
-                history.value == null -> Label("지표를 불러오는 중…")
-                !history.value.complete && view.periods.last() > DEFAULT_PERIODS.last() -> Label("긴 기간을 불러오는 중…")
+                !view.hasGauges || measures.isEmpty() -> {}
+                measures.all(history::hasFailed) -> SmallText("지표를 받지 못함", MaterialTheme.colorScheme.error)
+                measures.any(history::hasFailed) -> SmallText("일부 지표를 받지 못함", MaterialTheme.colorScheme.error)
+                records.any { it.value == null } -> Label("지표를 불러오는 중…")
+                records.any { it.value?.older != null } && view.periods.last() > DEFAULT_PERIODS.last() ->
+                    Label("긴 기간을 불러오는 중…")
                 Measure.VOLUME in view.measures -> Label(
                     gauges.volumeRate?.let { "오늘 거래량 20일 평균의 ${formatShare(it)}" }.orEmpty(),
-                    Modifier.dimmedUnless(history.fresh),
+                    Modifier.dimmedUnless(history.isFresh(Measure.VOLUME)),
                 )
             }
         },
@@ -219,7 +229,8 @@ private fun StockCard(
 /**
  * 카드의 모양. 안내서의 예시도 이것으로 그린다.
  *
- * @param fresh [gauges]를 계속 갱신하고 있는지.
+ * @param isFresh 그 항목을 계속 갱신하고 있는지.
+ * @param hasFailed 그 항목을 받지 못했는지. 제목을 노랑으로 보인다.
  * @param status 손익 옆의 한 줄.
  */
 @Composable
@@ -231,7 +242,8 @@ fun CardContent(
     live: Boolean,
     market: Feed<MarketStatus>,
     gauges: Gauges,
-    fresh: Boolean,
+    isFresh: (Measure) -> Boolean,
+    hasFailed: (Measure) -> Boolean,
     view: CardView,
     status: @Composable () -> Unit,
     modifier: Modifier,
@@ -264,27 +276,20 @@ fun CardContent(
             }
         }
         if (view.hasGauges) Row(Modifier.fillMaxWidth().weight(1f)) {
-            // 투자자별 기록이 없는 미국 종목은 그 열을 만들지 않는다.
-            val columns = view.measures.mapNotNull { measure -> gauges[measure]?.let { measure to it } }
-            if (columns.isEmpty()) {
-                Label("미국 종목은 외국인·기관 데이터가 없습니다.")
+            if (gauges.columns.isEmpty()) {
+                Label("켜 둔 항목은 모두 국내 종목에만 있습니다.")
                 return@Row
             }
-            GaugeColumn("", "", view, Modifier.width(PERIOD_WIDTH)) { period ->
+            GaugeColumn("", "", view, Modifier.width(PERIOD_WIDTH), fresh = true) { period ->
                 Label("${period}일", Modifier.align(Alignment.Start).padding(bottom = 18.dp))
             }
-            for ((measure, gauge) in columns) {
-                MeasureColumn(measure, gauge, if (measure == Measure.PRICE) priceFresh && fresh else fresh, view)
+            for ((measure, gauge) in gauges.columns) {
+                // 가격과 등락률은 시세를 따라 움직인다.
+                val current = priceFresh || measure != Measure.PRICE && measure != Measure.CHANGE
+                MeasureColumn(measure, gauge, current && isFresh(measure), hasFailed(measure), view)
             }
         }
     }
-}
-
-private operator fun Gauges.get(measure: Measure): Gauge? = when (measure) {
-    Measure.PRICE -> price
-    Measure.VOLUME -> volume
-    Measure.FOREIGNER -> foreigner
-    Measure.INSTITUTION -> institution
 }
 
 @Composable
@@ -298,35 +303,42 @@ private fun Profit(item: Holdings.Item, country: Country, modifier: Modifier) {
 }
 
 @Composable
-private fun RowScope.MeasureColumn(measure: Measure, gauge: Gauge, fresh: Boolean, view: CardView) {
-    val note = when {
-        gauge.provisional -> " 잠정"
-        else -> gauge.asOf?.let { " ${it.monthValue}/${it.dayOfMonth}" }.orEmpty()
-    }
-    val netShare = if (measure in INVESTORS) gauge.netShare?.let(::formatNetShare) ?: "–" else ""
-    GaugeColumn(measure.title + note, netShare, view, Modifier.weight(1f).dimmedUnless(fresh)) { period ->
+private fun RowScope.MeasureColumn(measure: Measure, gauge: Gauge, fresh: Boolean, failed: Boolean, view: CardView) {
+    val note = gauge.partial?.title ?: gauge.asOf?.let { "${it.monthValue}/${it.dayOfMonth}" }
+    val value = if (measure.hasValue) gauge.value?.let { formatValue(measure, it) } ?: "–" else ""
+    val weight = COLUMN_WEIGHT + LETTER_WEIGHT * (measure.title.length - 3).coerceAtLeast(0)
+    GaugeColumn(listOfNotNull(measure.title, note).joinToString(" "), value, view, Modifier.weight(weight), fresh, failed) { period ->
         val score = gauge.scores[PERIODS.indexOf(period)]
-        Dial(score?.position, score?.let { gaugeZone(it.level) }, Modifier.fillMaxWidth().weight(1f).padding(horizontal = 4.dp))
+        Dial(score?.position, score?.let { gaugeZone(it.level) }, Modifier.fillMaxWidth().weight(1f).padding(horizontal = 2.dp))
         Text("${score?.level ?: "–"}", style = GAUGE_LEVEL)
         Label(score?.z?.let(::formatZ) ?: "–")
     }
 }
 
-/** 머리글 아래에 기간마다 한 칸씩 둔다. 순매수 비율이 있는 열이 하나라도 있으면 다른 열도 자리를 비워 줄을 맞춘다. */
+/** 머리글 아래에 기간마다 한 칸씩 둔다. 제목 아래에 값이 있는 열이 하나라도 있으면 다른 열도 자리를 비워 줄을 맞춘다. */
 @Composable
 private fun GaugeColumn(
     title: String,
-    netShare: String,
+    value: String,
     view: CardView,
     modifier: Modifier,
+    fresh: Boolean,
+    failed: Boolean = false,
     cell: @Composable ColumnScope.(Int) -> Unit,
 ) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Label(title, Modifier.height(TITLE_HEIGHT))
-        if (view.showsInvestors) Label(netShare, Modifier.height(NET_SHARE_HEIGHT))
+        val colors = MaterialTheme.colorScheme
+        val dimmed = Modifier.dimmedUnless(fresh)
+        // 받지 못했다는 알림은 멈춘 값과 달리 흐리게 하지 않는다.
+        SmallText(
+            title,
+            if (failed) colors.error else colors.onSurfaceVariant,
+            Modifier.height(TITLE_HEIGHT).then(if (failed) Modifier else dimmed),
+        )
+        if (view.showsValues) Label(value, dimmed.height(VALUE_HEIGHT))
         for (period in view.periods) {
             Column(
-                Modifier.fillMaxWidth().weight(1f).padding(top = 1.dp),
+                dimmed.fillMaxWidth().weight(1f).padding(top = 1.dp),
                 verticalArrangement = Arrangement.Bottom,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) { cell(period) }

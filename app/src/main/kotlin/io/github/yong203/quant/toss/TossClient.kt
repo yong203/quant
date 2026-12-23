@@ -37,18 +37,17 @@ class TossClient(private val api: TossApi, private val tokens: TokenManager) {
         ),
     )
 
-    /** 국내 종목만. [count]는 [MAX_INVESTOR_RECORDS]개까지. [until]은 이전 응답의 `nextUntil`. */
-    suspend fun investorTrading(symbol: String, count: Int, until: String? = null): InvestorPage = get(
-        ApiRequest(
-            "api/v1/stocks/$symbol/investor-trading",
-            RateGroup.STOCK_TRADING_TREND,
-            InvestorPage.serializer(),
-            buildMap {
-                put("count", "$count")
-                until?.let { put("until", it) }
-            },
-        ),
-    )
+    suspend fun investorTrading(symbol: String, count: Int, until: String? = null): TrendPage<InvestorRecord> =
+        trend(symbol, "investor-trading", InvestorRecord.serializer(), count, until)
+
+    suspend fun programTrades(symbol: String, count: Int, until: String? = null): TrendPage<ProgramRecord> =
+        trend(symbol, "program-trades", ProgramRecord.serializer(), count, until)
+
+    suspend fun shortSelling(symbol: String, count: Int, until: String? = null): TrendPage<ShortSellingRecord> =
+        trend(symbol, "short-selling", ShortSellingRecord.serializer(), count, until)
+
+    suspend fun creditTrades(symbol: String, count: Int, until: String? = null): TrendPage<CreditRecord> =
+        trend(symbol, "credit-trades", CreditRecord.serializer(), count, until)
 
     suspend fun indexPrices(symbols: List<String>): List<IndexPrice> = get(
         ApiRequest(
@@ -99,6 +98,19 @@ class TossClient(private val api: TossApi, private val tokens: TokenManager) {
         ApiRequest("api/v1/market-calendar/$country", RateGroup.MARKET_INFO, CalendarPage.serializer(day)),
     )
 
+    /** 국내 종목만. [count]는 [MAX_TREND_RECORDS]개까지. [until]은 이전 응답의 `nextUntil`. */
+    private suspend fun <R> trend(symbol: String, name: String, record: KSerializer<R>, count: Int, until: String?) = get(
+        ApiRequest(
+            "api/v1/stocks/$symbol/$name",
+            RateGroup.STOCK_TRADING_TREND,
+            TrendPage.serializer(record),
+            buildMap {
+                put("count", "$count")
+                until?.let { put("until", it) }
+            },
+        ),
+    )
+
     private suspend fun <T> get(request: ApiRequest<T>): T {
         val token = tokens.token()
         return try {
@@ -111,7 +123,7 @@ class TossClient(private val api: TossApi, private val tokens: TokenManager) {
     companion object {
         const val MAX_SYMBOLS = 200
         const val MAX_CANDLES = 200
-        const val MAX_INVESTOR_RECORDS = 100
+        const val MAX_TREND_RECORDS = 100
         private val ACCOUNTS =
             ApiRequest("api/v1/accounts", RateGroup.ACCOUNT, ListSerializer(Account.serializer()))
     }

@@ -1,5 +1,6 @@
 package io.github.yong203.quant.ui
 
+import io.github.yong203.quant.monitor.Measure
 import io.github.yong203.quant.toss.Country
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -26,8 +27,15 @@ fun formatShare(value: BigDecimal): String = format("#,##0", value.movePointRigh
 
 fun formatZ(value: Double): String = signedTenths(BigDecimal(value))
 
-/** 0.032면 +3.2%. */
-fun formatNetShare(value: Double): String = signedTenths(BigDecimal(value).movePointRight(2)) + "%"
+/** 계기판 제목 아래의 값. 자릿수는 항목마다 늘 같고, 오르내리는 폭이 작은 항목은 소수 둘째 자리까지 보인다. */
+fun formatValue(measure: Measure, value: Double): String {
+    val percent = BigDecimal(value).movePointRight(2)
+    return when (measure) {
+        Measure.INDIVIDUAL, Measure.FOREIGNER, Measure.INSTITUTION, Measure.PROGRAM -> signedTenths(percent)
+        Measure.CHANGE, Measure.PENSION -> signed(percent.setScale(2, RoundingMode.HALF_UP)) { format("0.00", it) }
+        else -> format("0.00", percent)
+    } + "%"
+}
 
 /** 반올림해서 0이면 부호를 붙이지 않는다. */
 private fun signedTenths(value: BigDecimal): String =

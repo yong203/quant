@@ -45,22 +45,47 @@ class Candle(
 @Serializable
 class CandlePage(val candles: List<Candle>, val nextBefore: String?)
 
-/** 하루치 투자자별 거래량. 장중 잠정치에는 [individual]과 [otherCorporation]이 없다. */
+/** 최신순 일별 기록. [nextUntil]은 더 오래된 기록을 받을 때 그대로 넘기는 값이고 마지막 페이지면 null이다. */
+@Serializable
+class TrendPage<Record>(val records: List<Record>, val nextUntil: String?)
+
+@Serializable
+class NetVolume(val buyVolume: Decimal, val netBuyVolume: Decimal)
+
+/** 하루치 투자자별 거래량. 장중 잠정치에는 [foreigner]와 [institution]의 합계만 있다. */
 @Serializable
 class InvestorRecord(
     val date: Date,
-    val individual: InvestorVolume?,
-    val foreigner: InvestorVolume,
-    val institution: InvestorVolume,
-    val otherCorporation: InvestorVolume?,
-)
+    val individual: NetVolume?,
+    val foreigner: NetVolume,
+    val institution: Institution,
+    val otherCorporation: NetVolume?,
+    val foreignerHolding: Holding?,
+) {
+    @Serializable
+    class Institution(val buyVolume: Decimal, val netBuyVolume: Decimal, val breakdown: Breakdown?)
 
-@Serializable
-class InvestorVolume(val buyVolume: Decimal, val netBuyVolume: Decimal)
+    @Serializable
+    class Breakdown(val pensionFund: NetVolume)
 
-/** 최신순. [nextUntil]은 더 오래된 기록을 받을 때 그대로 넘기는 값이고 마지막 페이지면 null이다. */
+    @Serializable
+    class Holding(val holdingRate: Decimal)
+}
+
+/** 하루치 프로그램매매. KRX 거래만 들어 있다. */
 @Serializable
-class InvestorPage(val records: List<InvestorRecord>, val nextUntil: String?)
+class ProgramRecord(val date: Date, val arbitrage: NetVolume, val nonArbitrage: NetVolume)
+
+/** 하루치 공매도. 그날 거래량을 알 수 없으면 비중이 null이다. */
+@Serializable
+class ShortSellingRecord(val date: Date, val shortSellingVolumeRate: Decimal?)
+
+/** 하루치 신용거래. 신용융자 자료가 없는 날은 [marginLoan]이 null이다. */
+@Serializable
+class CreditRecord(val date: Date, val marginLoan: MarginLoan?) {
+    @Serializable
+    class MarginLoan(val balanceRate: Decimal)
+}
 
 @Serializable
 class ExchangeRate(val midRate: Decimal)

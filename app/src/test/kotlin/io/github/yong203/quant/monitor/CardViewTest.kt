@@ -1,12 +1,40 @@
 package io.github.yong203.quant.monitor
 
+import io.github.yong203.quant.toss.Country
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class CardViewTest {
     @Test
-    fun `저장한 값이 없으면 60일까지와 모든 항목이 보인다`() {
-        assertEquals(CardView(listOf(20, 40, 60), Measure.entries), CardView.decode(null))
+    fun `저장한 값이 없으면 60일까지와 처음의 네 항목이 보인다`() {
+        val four = listOf(Measure.PRICE, Measure.VOLUME, Measure.FOREIGNER, Measure.INSTITUTION)
+        assertEquals(CardView(listOf(20, 40, 60), four), CardView.decode(null))
+    }
+
+    @Test
+    fun `항목이 늘기 전에 저장한 선택은 그대로다`() {
+        // 네 항목을 모두 켠 저장값에는 항목이 적혀 있지 않다.
+        assertEquals(CardView(PERIODS, DEFAULT_MEASURES), CardView.decode("""{"periods":[20,40,60,120,240]}"""))
+        assertEquals(
+            CardView(listOf(20), listOf(Measure.PRICE, Measure.FOREIGNER)),
+            CardView.decode("""{"periods":[20],"measures":["PRICE","FOREIGNER"]}"""),
+        )
+        assertEquals(CardView(measures = emptyList()), CardView.decode("""{"measures":[]}"""))
+    }
+
+    @Test
+    fun `항목이 많아지면 한 줄의 카드를 줄인다`() {
+        val expected = listOf(3, 3, 3, 3, 3, 2, 2, 1, 1, 1, 1, 1, 1)
+        assertEquals(expected, (0..12).map { CardView(measures = Measure.entries.take(it)).cardsPerRow })
+        assertEquals(3, CardView(periods = emptyList(), measures = Measure.entries).cardsPerRow) // 계기판이 없다.
+    }
+
+    @Test
+    fun `미국 종목에는 일봉으로 구하는 항목만 있다`() {
+        val common = listOf(Measure.PRICE, Measure.CHANGE, Measure.RANGE, Measure.VOLUME)
+        assertEquals(common, Measure.entries.filter { it.covers(Country.US) })
+        assertEquals(common, Measure.entries.filterNot { it.domestic })
+        assertEquals(Measure.entries.toList(), Measure.entries.filter { it.covers(Country.KR) })
     }
 
     @Test
@@ -15,6 +43,7 @@ class CardViewTest {
             CardView(),
             CardView(listOf(20, 240), listOf(Measure.FOREIGNER, Measure.INSTITUTION)),
             CardView(PERIODS),
+            CardView(measures = Measure.entries),
             CardView(periods = emptyList()),
             CardView(measures = emptyList()),
             CardView(emptyList(), emptyList()),

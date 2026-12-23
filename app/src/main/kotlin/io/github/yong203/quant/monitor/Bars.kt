@@ -21,13 +21,13 @@ enum class ChartInterval(val code: String, val title: String) {
  * @property volume 체결을 더해서는 알 수 없으므로 REST로 받기 전에는 null이다.
  */
 data class Bar(
-    val key: Long,
+    override val key: Long,
     val open: BigDecimal,
     val high: BigDecimal,
     val low: BigDecimal,
     val close: BigDecimal,
     val volume: BigDecimal?,
-)
+) : Keyed
 
 fun Candle.toBar(interval: ChartInterval, country: Country) = Bar(
     key = when (interval) {
