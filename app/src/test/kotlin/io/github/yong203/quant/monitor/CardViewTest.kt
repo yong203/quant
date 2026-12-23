@@ -11,14 +11,25 @@ class CardViewTest {
 
     @Test
     fun `저장한 값을 그대로 되살린다`() {
-        val views = listOf(CardView(), CardView(listOf(20, 240), listOf(Measure.FOREIGNER, Measure.INSTITUTION)), CardView(PERIODS))
+        val views = listOf(
+            CardView(),
+            CardView(listOf(20, 240), listOf(Measure.FOREIGNER, Measure.INSTITUTION)),
+            CardView(PERIODS),
+            CardView(periods = emptyList()),
+            CardView(measures = emptyList()),
+            CardView(emptyList(), emptyList()),
+        )
         for (view in views) assertEquals(view, CardView.decode(view.encode()))
     }
 
     @Test
-    fun `마지막 하나는 꺼지지 않는다`() {
+    fun `모두 끌 수 있고 기간이나 항목이 비면 계기판이 없다`() {
         val view = CardView(listOf(40), listOf(Measure.VOLUME))
-        assertEquals(view, view.toggle(40).toggle(Measure.VOLUME))
+        assertEquals(CardView(emptyList(), emptyList()), view.toggle(40).toggle(Measure.VOLUME))
+        assertEquals(true, view.hasGauges)
+        assertEquals(false, view.toggle(40).hasGauges)
+        assertEquals(false, view.toggle(Measure.VOLUME).hasGauges)
+        assertEquals(view, view.toggle(40).toggle(40))
     }
 
     @Test

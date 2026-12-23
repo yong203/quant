@@ -70,6 +70,7 @@ private val PERIOD_WIDTH = 32.dp
 /** 한글이 섞이면 줄이 높아지므로, 카드와 열마다 계기판의 위치가 같도록 고정한다. */
 private val CARD_PADDING = 4.dp
 private val SUMMARY_HEIGHT = 62.dp
+private val PROFIT_HEIGHT = 16.dp
 private val TITLE_HEIGHT = 18.dp
 private val NET_SHARE_HEIGHT = 16.dp
 
@@ -79,6 +80,10 @@ private val NEEDLE_WIDTH = 2.dp
 
 private val INVESTORS = setOf(Measure.FOREIGNER, Measure.INSTITUTION)
 private val CardView.showsInvestors get() = measures.any { it in INVESTORS }
+
+/** 계기판이 없는 카드의 높이. 손익이 있는 카드가 하나도 없으면 그 줄을 비워 두지 않는다. */
+private fun summaryCardHeight(hasProfit: Boolean): Dp =
+    CARD_PADDING * 2 + SUMMARY_HEIGHT - if (hasProfit) 0.dp else PROFIT_HEIGHT
 
 /** 처음 구성의 높이 [full]에서 기간의 수와 순매수 비율의 유무만큼 높이거나 낮춘다. 계기판 하나의 높이는 그대로다. */
 private fun cardHeight(full: Dp, view: CardView): Dp {
@@ -105,6 +110,7 @@ fun CardsPanel(
 ) {
     val grid = rememberLazyGridState()
     val drag = rememberCardDrag(grid)
+    val held = holdings.value?.items.orEmpty().associateBy { it.symbol }
     val shown = drag.arrange(stocks, order, onOrderChange)
     LaunchedEffect(order) { drag.onSaved() }
     Column(Modifier.fillMaxSize()) {
@@ -117,7 +123,11 @@ fun CardsPanel(
         }
         if (stocks.isEmpty()) Message("보유 종목이나 관심 종목이 여기에 보입니다. 관심 종목은 상세 화면의 왼쪽 목록에서 추가하세요.")
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            val height = cardHeight(((maxHeight - CARD_GAP * 3) / 2).coerceAtLeast(MIN_CARD_HEIGHT), view)
+            val height = if (view.hasGauges) {
+                cardHeight(((maxHeight - CARD_GAP * 3) / 2).coerceAtLeast(MIN_CARD_HEIGHT), view)
+            } else {
+                summaryCardHeight(hasProfit = stocks.any { it.symbol in held })
+            }
             LazyVerticalGrid(
                 columns = GridCells.Fixed(COLUMNS),
                 modifier = Modifier.fillMaxSize().cardDrag(drag),
@@ -130,7 +140,7 @@ fun CardsPanel(
                     val lifted = drag.isLifted(stock.symbol)
                     StockCard(
                         stock = stock,
-                        item = holdings.value?.items?.find { it.symbol == stock.symbol },
+                        item = held[stock.symbol],
                         itemFresh = holdings.fresh,
                         quote = quotes[stock.symbol],
                         live = live,
@@ -188,6 +198,7 @@ private fun StockCard(
         view = view,
         status = {
             when {
+                !view.hasGauges -> {}
                 history.error != null -> SmallText("지표를 받지 못함", MaterialTheme.colorScheme.error)
                 history.value == null -> Label("지표를 불러오는 중…")
                 !history.value.complete && view.periods.last() > DEFAULT_PERIODS.last() -> Label("긴 기간을 불러오는 중…")
@@ -248,7 +259,7 @@ fun CardContent(
                 status()
             }
         }
-        Row(Modifier.fillMaxWidth().weight(1f)) {
+        if (view.hasGauges) Row(Modifier.fillMaxWidth().weight(1f)) {
             // 투자자별 기록이 없는 미국 종목은 그 열을 만들지 않는다.
             val columns = view.measures.mapNotNull { measure -> gauges[measure]?.let { measure to it } }
             if (columns.isEmpty()) {

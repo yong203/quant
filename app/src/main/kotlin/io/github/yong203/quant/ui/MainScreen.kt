@@ -230,8 +230,9 @@ private fun Panels(
     LaunchedEffect(cardsOpen, stock?.symbol, stock?.country, interval) {
         monitor.chart.select(stock?.takeUnless { cardsOpen }?.let { ChartTarget(it.symbol, it.country, interval) })
     }
-    DisposableEffect(cardsOpen) {
-        monitor.histories.show(cardsOpen)
+    val gaugesOpen = cardsOpen && cardView.hasGauges
+    DisposableEffect(gaugesOpen) {
+        monitor.histories.show(gaugesOpen)
         onDispose { monitor.histories.show(false) }
     }
 

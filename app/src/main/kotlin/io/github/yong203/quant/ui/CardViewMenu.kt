@@ -50,24 +50,21 @@ fun CardViewMenu(view: CardView, onChange: (CardView) -> Unit) {
 
 @Composable
 private fun <T> Options(title: String, all: List<T>, shown: List<T>, name: (T) -> String, onToggle: (T) -> Unit) {
-    val colors = MaterialTheme.colorScheme
     Column(Modifier.width(128.dp)) {
         Label(title, Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
         for (item in all) {
             val checked = item in shown
-            // 하나는 남아야 하므로 마지막 것은 끌 수 없다.
-            val enabled = !checked || shown.size > 1
             Row(
                 Modifier
                     .width(128.dp)
                     .height(TOUCH)
-                    .toggleable(checked, enabled, Role.Checkbox) { onToggle(item) }
+                    .toggleable(checked, role = Role.Checkbox) { onToggle(item) }
                     .padding(horizontal = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Checkbox(checked, onCheckedChange = null, enabled = enabled)
-                Text(name(item), color = if (enabled) colors.onSurface else colors.outline)
+                Checkbox(checked, onCheckedChange = null)
+                Text(name(item), color = MaterialTheme.colorScheme.onSurface)
             }
         }
     }

@@ -14,9 +14,12 @@ enum class Measure(val title: String) {
 /** 처음에 켜 두는 기간. */
 val DEFAULT_PERIODS = listOf(20, 40, 60)
 
-/** 카드에 보일 기간과 항목. 각각 하나 이상이고, 고른 순서와 상관없이 늘 같은 순서다. */
+/** 카드에 보일 기간과 항목. 고른 순서와 상관없이 늘 같은 순서다. */
 @Serializable
 data class CardView(val periods: List<Int> = DEFAULT_PERIODS, val measures: List<Measure> = Measure.entries) {
+    /** 기간과 항목 중 하나라도 비면 계기판이 없다. */
+    val hasGauges get() = periods.isNotEmpty() && measures.isNotEmpty()
+
     fun toggle(period: Int) = copy(periods = toggled(PERIODS, periods, period))
 
     fun toggle(measure: Measure) = copy(measures = toggled(Measure.entries, measures, measure))
@@ -29,6 +32,5 @@ data class CardView(val periods: List<Int> = DEFAULT_PERIODS, val measures: List
     }
 }
 
-/** 마지막 하나는 끄지 않는다. */
 private fun <T> toggled(all: List<T>, shown: List<T>, item: T): List<T> =
-    if (shown == listOf(item)) shown else all.filter { (it in shown) != (it == item) }
+    all.filter { (it in shown) != (it == item) }

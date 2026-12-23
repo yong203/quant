@@ -44,7 +44,7 @@ class Histories(
     private val _state = MutableStateFlow<Map<String, Feed<History>>>(emptyMap())
     val state: StateFlow<Map<String, Feed<History>>> = _state.asStateFlow()
 
-    /** 카드 화면이 보이는 동안만 받는다. */
+    /** 계기판이 보이는 동안만 받는다. */
     fun show(visible: Boolean) {
         shown.value = visible
     }

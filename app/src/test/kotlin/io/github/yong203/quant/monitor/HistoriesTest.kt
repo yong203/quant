@@ -159,7 +159,7 @@ class HistoriesTest {
     }
 
     @Test
-    fun `카드가 보이지 않으면 받지 않고 값을 멈춘 것으로 둔다`() = running(histories(refresh = 50.milliseconds)) { histories ->
+    fun `계기판이 보이지 않으면 받지 않고 다시 보이면 바로 받는다`() = running(histories(refresh = 50.milliseconds)) { histories ->
         eventually { histories.state.value.values.count { it.fresh } == 2 }
         histories.show(false)
         eventually { histories.state.value.values.none { it.fresh } }
@@ -167,6 +167,9 @@ class HistoriesTest {
         val stopped = counts.size
         delay(1_500)
         assertEquals(stopped, counts.size)
+        histories.show(true)
+        eventually { histories.state.value.values.count { it.fresh } == 2 }
+        assertTrue(counts.size > stopped)
     }
 
     @Test
