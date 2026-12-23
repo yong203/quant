@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -11,15 +12,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,34 +36,36 @@ fun SettingsScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // 화면을 채우는 크기는 Box가 받고, 안쪽 Column의 폭만 제한한다.
-    Box(modifier.verticalScroll(rememberScrollState())) {
-        Column(
-            modifier = Modifier.padding(24.dp).widthIn(max = 640.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onBack) { Text("뒤로") }
-                Text("설정", style = MaterialTheme.typography.headlineSmall)
-            }
-
-            Text("토스 API 키", style = MaterialTheme.typography.titleMedium)
-            if (viewModel.editing) KeyForm(viewModel) else RegisteredKey(viewModel)
-            when {
-                viewModel.busy -> Text("확인하는 중…")
-                else -> viewModel.notice?.let {
-                    Text(it.text, color = MaterialTheme.colorScheme.run { if (it.isError) error else primary })
+    Column(modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextAction("뒤로", onBack, Modifier.padding(start = 8.dp, end = 8.dp))
+            Text("설정", style = MaterialTheme.typography.titleMedium)
+        }
+        HorizontalDivider()
+        // 화면을 채우는 크기는 Box가 받고, 안쪽 Column의 폭만 제한한다.
+        Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.TopCenter) {
+            Column(
+                modifier = Modifier.padding(24.dp).widthIn(max = 560.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Text("토스 API 키", style = MaterialTheme.typography.titleMedium)
+                if (viewModel.editing) KeyForm(viewModel) else RegisteredKey(viewModel)
+                when {
+                    viewModel.busy -> Text("확인하는 중…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    else -> viewModel.notice?.let {
+                        Text(it.text, color = MaterialTheme.colorScheme.run { if (it.isError) error else onSurface })
+                    }
                 }
-            }
 
-            HorizontalDivider()
+                HorizontalDivider()
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("화면 켜 두기", style = MaterialTheme.typography.titleMedium)
-                    Text("앱이 떠 있는 동안 화면이 꺼지지 않습니다.", style = MaterialTheme.typography.bodyMedium)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("화면 켜 두기", style = MaterialTheme.typography.titleMedium)
+                        Text("앱이 떠 있는 동안 화면이 꺼지지 않습니다.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(checked = keepScreenOn, onCheckedChange = onKeepScreenOnChange)
                 }
-                Switch(checked = keepScreenOn, onCheckedChange = onKeepScreenOnChange)
             }
         }
     }
@@ -89,12 +89,13 @@ private fun KeyForm(viewModel: SettingsViewModel) {
         modifier = Modifier.fillMaxWidth(),
     )
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(
+        PrimaryButton(
+            text = "연결 확인 후 저장",
             onClick = { viewModel.register() },
             enabled = !viewModel.busy && viewModel.clientId.isNotBlank() && viewModel.clientSecret.text.isNotBlank(),
-        ) { Text("연결 확인 후 저장") }
+        )
         if (viewModel.registeredClientId != null) {
-            OutlinedButton(onClick = viewModel::cancelEditing, enabled = !viewModel.busy) { Text("취소") }
+            SecondaryButton("취소", viewModel::cancelEditing, enabled = !viewModel.busy)
         }
     }
 }
@@ -105,9 +106,9 @@ private fun RegisteredKey(viewModel: SettingsViewModel) {
 
     Text("client_id: ${viewModel.registeredClientId}")
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(onClick = { viewModel.checkConnection() }, enabled = !viewModel.busy) { Text("연결 확인") }
-        OutlinedButton(onClick = viewModel::startEditing, enabled = !viewModel.busy) { Text("교체") }
-        OutlinedButton(onClick = { confirmingDelete = true }, enabled = !viewModel.busy) { Text("삭제") }
+        PrimaryButton("연결 확인", { viewModel.checkConnection() }, enabled = !viewModel.busy)
+        SecondaryButton("교체", viewModel::startEditing, enabled = !viewModel.busy)
+        SecondaryButton("삭제", { confirmingDelete = true }, enabled = !viewModel.busy)
     }
 
     if (confirmingDelete) {
@@ -115,12 +116,12 @@ private fun RegisteredKey(viewModel: SettingsViewModel) {
             onDismissRequest = { confirmingDelete = false },
             text = { Text("이 기기에 저장된 토스 API 키를 삭제할까요?") },
             confirmButton = {
-                TextButton(onClick = {
+                TextAction("삭제", onClick = {
                     confirmingDelete = false
                     viewModel.delete()
-                }) { Text("삭제") }
+                })
             },
-            dismissButton = { TextButton(onClick = { confirmingDelete = false }) { Text("취소") } },
+            dismissButton = { TextAction("취소", onClick = { confirmingDelete = false }) },
         )
     }
 }

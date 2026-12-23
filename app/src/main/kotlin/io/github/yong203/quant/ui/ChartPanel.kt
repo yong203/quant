@@ -6,12 +6,11 @@ import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,21 +28,27 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import io.github.yong203.quant.monitor.Bar
 import io.github.yong203.quant.monitor.Chart
 import io.github.yong203.quant.monitor.ChartInterval
 import io.github.yong203.quant.monitor.ChartState
 import io.github.yong203.quant.monitor.ChartTarget
+import io.github.yong203.quant.monitor.Quote
 import io.github.yong203.quant.monitor.Stock
 import io.github.yong203.quant.monitor.localTime
 import io.github.yong203.quant.monitor.positionOf
@@ -52,6 +57,8 @@ import java.math.BigDecimal
 import java.time.format.DateTimeFormatter
 import kotlin.math.abs
 
+/** "원"과 "$"는 글자 높이가 달라, 종목을 바꿔도 차트가 움직이지 않게 고정한다. */
+private val HEADER = 64.dp
 private val PRICE_AXIS = 84.dp
 private val TIME_AXIS = 24.dp
 private val LABEL_GAP = 96.dp
@@ -66,15 +73,19 @@ private const val BODY_SHARE = 0.7f
 /** 왼쪽 끝까지 이만큼 남으면 과거 봉을 미리 받는다. */
 private const val PRELOAD_BARS = 100
 
-private val GRID = Color(0x22FFFFFF)
+private val GRID = Color(0x12FFFFFF)
+private val CURRENT_LINE = Color(0x66FFFFFF)
 private val CROSSHAIR = Color(0xAAFFFFFF)
+private const val VOLUME_ALPHA = 0.4f
 private val DAY_TITLE = DateTimeFormatter.ofPattern("yyyy.MM.dd")
 private val MINUTE_TITLE = DateTimeFormatter.ofPattern("yyyy.MM.dd HH:mm")
 
 @Composable
-fun ColumnScope.ChartPanel(
+fun ChartPanel(
     chart: Chart,
     stock: Stock,
+    quote: Quote?,
+    live: Boolean,
     interval: ChartInterval,
     onIntervalChange: (ChartInterval) -> Unit,
 ) {
@@ -84,24 +95,55 @@ fun ColumnScope.ChartPanel(
     val state = latest.takeIf { it.target == target } ?: ChartState(target)
     var pressed by remember(target) { mutableStateOf<Long?>(null) }
 
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        for (choice in ChartInterval.entries) {
-            FilterChip(selected = choice == interval, onClick = { onIntervalChange(choice) }, label = { Text(choice.title) })
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp).height(HEADER),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            StockPrice(stock, quote, live, Modifier.weight(1f))
+            val shown = pressed?.let { key -> state.bars.getOrNull(state.bars.positionOf(key)) } ?: state.bars.lastOrNull()
+            shown?.let { BarDetail(it, target) }
+            Row {
+                for (choice in ChartInterval.entries) {
+                    Choice(choice.title, choice == interval) { onIntervalChange(choice) }
+                }
+            }
         }
-        Spacer(Modifier.weight(1f))
-        val shown = pressed?.let { key -> state.bars.getOrNull(state.bars.positionOf(key)) } ?: state.bars.lastOrNull()
-        shown?.let { BarDetail(it, target) }
+        ChartNotice(state)
+        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+            val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+            when {
+                state.bars.isNotEmpty() -> CandleCanvas(state, target, pressed, { pressed = it }, chart::loadOlder)
+                state.loaded -> Text("봉이 없습니다. 아직 거래되지 않은 종목일 수 있습니다.", color = quiet)
+                state.error == null -> Text("차트를 불러오는 중…", color = quiet)
+            }
+        }
     }
-    ChartNotice(state)
-    Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-        when {
-            state.bars.isNotEmpty() -> CandleCanvas(state, target, pressed, { pressed = it }, chart::loadOlder)
-            state.loaded -> Text("봉이 없습니다. 아직 거래되지 않은 종목일 수 있습니다.")
-            state.error == null -> Text("차트를 불러오는 중…")
+}
+
+@Composable
+private fun StockPrice(stock: Stock, quote: Quote?, live: Boolean, modifier: Modifier) {
+    Column(modifier) {
+        Text(
+            "${stock.name}  ${stock.symbol}",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Row(Modifier.dimmedUnless(live && quote?.realtime == true), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            val price = quote?.let { formatPrice(it.price, stock.country) } ?: "–"
+            Text(price, Modifier.alignByBaseline(), style = MaterialTheme.typography.headlineLarge, maxLines = 1)
+            quote?.changeRate?.let {
+                Text(
+                    formatRate(it),
+                    Modifier.alignByBaseline(),
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = signColor(it),
+                    maxLines = 1,
+                )
+            }
         }
     }
 }
@@ -127,15 +169,20 @@ private fun BarDetail(bar: Bar, target: ChartTarget) {
         ChartInterval.DAY -> time.format(DAY_TITLE)
         ChartInterval.MINUTE -> time.format(MINUTE_TITLE) + if (target.country == Country.US) " 현지" else ""
     }
+    val style = MaterialTheme.typography.labelMedium
+    val quiet = MaterialTheme.colorScheme.onSurfaceVariant
     Column(horizontalAlignment = Alignment.End) {
+        Text("$title  거래량 ${bar.volume?.let(::formatVolume) ?: "–"}", style = style, color = quiet)
+        val values = listOf("시" to bar.open, "고" to bar.high, "저" to bar.low, "종" to bar.close)
         Text(
-            "$title  거래량 ${bar.volume?.let(::formatVolume) ?: "–"}",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(
-            "시 ${price(bar.open)}  고 ${price(bar.high)}  저 ${price(bar.low)}  종 ${price(bar.close)}",
-            style = MaterialTheme.typography.bodyMedium,
+            buildAnnotatedString {
+                values.forEachIndexed { index, (label, value) ->
+                    if (index > 0) append("  ")
+                    withStyle(SpanStyle(color = quiet)) { append("$label ") }
+                    append(price(value))
+                }
+            },
+            style = style,
         )
     }
 }
@@ -157,6 +204,7 @@ private fun CandleCanvas(
     val press by rememberUpdatedState(onPress)
     val measurer = rememberTextMeasurer(cacheSize = 64)
     val labelStyle = MaterialTheme.typography.labelMedium.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val tag = PriceTag(MaterialTheme.colorScheme.onSurface, labelStyle.copy(color = MaterialTheme.colorScheme.surface))
 
     LaunchedEffect(target) {
         snapshotFlow {
@@ -189,9 +237,12 @@ private fun CandleCanvas(
                 )
             },
     ) {
-        if (plotWidth > 0) drawChart(state.bars, viewport, plotWidth, target, pressed, measurer, labelStyle)
+        if (plotWidth > 0) drawChart(state.bars, viewport, plotWidth, target, pressed, measurer, labelStyle, tag)
     }
 }
+
+/** 축에 붙이는 현재가 표시의 모양. */
+private class PriceTag(val background: Color, val text: TextStyle)
 
 private fun DrawScope.drawChart(
     bars: List<Bar>,
@@ -201,6 +252,7 @@ private fun DrawScope.drawChart(
     pressed: Long?,
     measurer: TextMeasurer,
     labelStyle: TextStyle,
+    tag: PriceTag,
 ) {
     val visible = viewport.visible(bars, width)
     if (visible.isEmpty()) return
@@ -210,11 +262,17 @@ private fun DrawScope.drawChart(
     val priceHeight = plotHeight - volumeHeight
     val prices = VerticalScale.ofPrices(shown, 0f, priceHeight)
 
+    // 과거로 옮겨 현재가가 보이는 가격 범위를 벗어나면 표시하지 않는다.
+    val current = measurer.measure(formatPrice(bars.last().close, target.country), tag.text, maxLines = 1)
+    val currentHeight = current.size.height + 4.dp.toPx()
+    val currentY = prices.y(bars.last().close.toDouble()).takeIf { it in 0f..priceHeight }
+
     val minStep = if (target.country == Country.KR) BigDecimal.ONE else BigDecimal("0.0001")
     val maxTicks = (priceHeight / PRICE_GAP.toPx()).toInt().coerceAtMost(MAX_PRICE_TICKS)
     for (tick in priceTicks(prices.min, prices.max, maxTicks, minStep)) {
         val y = prices.y(tick.toDouble())
         drawLine(GRID, Offset(0f, y), Offset(width, y))
+        if (currentY != null && abs(y - currentY) < currentHeight) continue
         val label = measurer.measure(formatPrice(tick, target.country), labelStyle, maxLines = 1)
         val top = (y - label.size.height / 2).coerceIn(0f, plotHeight - label.size.height)
         drawText(label, topLeft = Offset(width + 8.dp.toPx(), top))
@@ -241,8 +299,12 @@ private fun DrawScope.drawChart(
             drawRect(color, Offset(x - body / 2, minOf(open, close)), Size(body, abs(open - close).coerceAtLeast(1.dp.toPx())))
             if (bar.volume != null && maxVolume > 0) {
                 val height = (bar.volume.toDouble() / maxVolume * volumeHeight * 0.9).toFloat()
-                drawRect(color.copy(alpha = 0.6f), Offset(x - body / 2, plotHeight - height), Size(body, height))
+                drawRect(color.copy(alpha = VOLUME_ALPHA), Offset(x - body / 2, plotHeight - height), Size(body, height))
             }
+        }
+        currentY?.let {
+            val dash = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()))
+            drawLine(CURRENT_LINE, Offset(0f, it), Offset(width, it), 1.dp.toPx(), pathEffect = dash)
         }
         pressed?.let { key -> bars.positionOf(key).takeIf { it in visible } }?.let { index ->
             val x = viewport.x(index, bars, width)
@@ -250,5 +312,10 @@ private fun DrawScope.drawChart(
             drawLine(CROSSHAIR, Offset(x, 0f), Offset(x, plotHeight))
             drawLine(CROSSHAIR, Offset(0f, y), Offset(width, y))
         }
+    }
+    currentY?.let {
+        val top = (it - currentHeight / 2).coerceIn(0f, plotHeight - currentHeight)
+        drawRect(tag.background, Offset(width, top), Size(current.size.width + 16.dp.toPx(), currentHeight))
+        drawText(current, topLeft = Offset(width + 8.dp.toPx(), top + 2.dp.toPx()))
     }
 }

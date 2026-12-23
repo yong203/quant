@@ -13,16 +13,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -71,7 +66,7 @@ fun HoldingsPanel(
 private fun Summary(holdings: Holdings, modifier: Modifier) {
     val total = holdings.profitLoss
     val daily = holdings.dailyProfitLoss
-    Column(modifier.padding(16.dp, 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(modifier.padding(16.dp, 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SummaryRow("총 평가금액", holdings.marketValue.amount, rate = null)
         SummaryRow("총손익", total.amountAfterCost, total.rateAfterCost)
         SummaryRow("오늘 손익 (공제 전)", daily.amount, daily.rate)
@@ -81,14 +76,14 @@ private fun Summary(holdings: Holdings, modifier: Modifier) {
 /** 손익이면 [rate]를 함께 보이고 부호로 색을 정한다. */
 @Composable
 private fun SummaryRow(title: String, amounts: Amounts, rate: BigDecimal?) {
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(title, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        val profit = rate != null
+    val profit = rate != null
+    Row {
+        Label(title, Modifier.weight(1f))
         Column(horizontalAlignment = Alignment.End) {
             Amount(amounts.krw, profit, ::formatKrw)
             amounts.usd?.let { Amount(it, profit, ::formatUsd) }
+            rate?.let { RateText(it) }
         }
-        rate?.let { Text(formatRate(it), color = signColor(it)) }
     }
 }
 
@@ -109,28 +104,28 @@ private fun HoldingRow(
 ) {
     val country = item.country ?: if (item.currency == "KRW") Country.KR else Country.US
     val format = { value: BigDecimal -> if (country == Country.KR) formatKrw(value) else formatUsd(value) }
-    StockRow(item.name, selected, onClick) {
-        Row {
-            Text(
-                "${formatQuantity(item.quantity)} · 평균 ${formatPrice(item.averagePurchasePrice, country)}",
-                Modifier.weight(1f).dimmedUnless(fresh),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+    val profit = item.profitLoss
+    val profitColor = signColor(profit.amountAfterCost)
+    StockRow(selected, onClick) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            StockName(item.name, Modifier.weight(1f))
             // 실시간 시세가 아직 없으면 보유 조회에 담긴 현재가를 쓴다.
-            if (quote != null) {
-                PriceText(quote, country, live)
-            } else {
-                Text(formatPrice(item.lastPrice, country), Modifier.dimmedUnless(fresh))
-            }
+            if (quote != null) PriceText(quote, country, live) else PriceText(item.lastPrice, country, fresh)
         }
-        val profit = item.profitLoss
-        Text(
-            "손익 ${signed(profit.amountAfterCost, format)} (${formatRate(profit.rateAfterCost)})",
-            Modifier.align(Alignment.End).dimmedUnless(fresh),
-            style = MaterialTheme.typography.bodyMedium,
-            color = signColor(profit.amountAfterCost),
-        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // 좁으면 수량과 평균 매수가 사이에서만 줄을 바꾼다.
+            Label(
+                "${formatQuantity(item.quantity)}  평균\u00A0${formatPrice(item.averagePurchasePrice, country)}",
+                Modifier.weight(1f).dimmedUnless(fresh),
+            )
+            if (quote != null) RateText(quote.changeRate, Modifier.dimmedUnless(live && quote.realtime))
+        }
+        if (quote?.realtime == false) NotRealtime()
+        Row(Modifier.dimmedUnless(fresh), verticalAlignment = Alignment.CenterVertically) {
+            Label("손익", Modifier.weight(1f))
+            Text(signed(profit.amountAfterCost, format), color = profitColor)
+            Text(formatRate(profit.rateAfterCost), Modifier.padding(start = 8.dp), color = profitColor)
+        }
     }
 }
 
@@ -138,46 +133,37 @@ private fun HoldingRow(
 fun WatchPanel(
     watchlist: Watchlist,
     watched: List<Stock>,
-    catalog: StockCatalog,
+    editing: Boolean,
     quotes: Map<String, Quote>,
     live: Boolean,
     selected: String?,
     onSelect: (String) -> Unit,
 ) {
-    var query by rememberSaveable { mutableStateOf("") }
-    var editing by rememberSaveable { mutableStateOf(false) }
-
-    Row(Modifier.padding(12.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            placeholder = { Text("종목 이름이나 코드로 검색해 추가") },
-            singleLine = true,
-            modifier = Modifier.weight(1f),
-        )
-        if (query.isNotEmpty()) {
-            TextButton(onClick = { query = "" }) { Text("닫기") }
-        } else if (watched.isNotEmpty()) {
-            TextButton(onClick = { editing = !editing }) { Text(if (editing) "완료" else "편집") }
-        }
+    if (watched.isEmpty()) {
+        Message("위의 검색 버튼으로 종목을 찾아 관심 종목에 추가하세요.")
+        return
     }
-    when {
-        query.isNotBlank() -> SearchResults(query, watchlist, watched, catalog)
-        watched.isEmpty() -> Message("위에서 종목을 검색해 관심 종목에 추가하세요.")
-        else -> LazyColumn {
-            itemsIndexed(watched, key = { _, stock -> stock.symbol }) { index, stock ->
-                StockRow(stock.name, stock.symbol == selected, onClick = { onSelect(stock.symbol) }) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        SymbolText(stock, Modifier.weight(1f))
-                        if (editing) {
-                            TextButton({ watchlist.move(stock.symbol, -1) }, enabled = index > 0) { Text("위로") }
-                            TextButton({ watchlist.move(stock.symbol, 1) }, enabled = index < watched.lastIndex) {
-                                Text("아래로")
-                            }
-                            TextButton({ watchlist.remove(stock.symbol) }) { Text("삭제") }
-                        } else {
-                            quotes[stock.symbol]?.let { PriceText(it, stock.country, live) } ?: Text("–")
+    LazyColumn {
+        itemsIndexed(watched, key = { _, stock -> stock.symbol }) { index, stock ->
+            val quote = quotes[stock.symbol]
+            StockRow(stock.symbol == selected, onClick = { onSelect(stock.symbol) }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        StockName(stock.name)
+                        Label(stock.symbol)
+                        if (quote?.realtime == false && !editing) NotRealtime()
+                    }
+                    if (editing) {
+                        TextAction("위로", { watchlist.move(stock.symbol, -1) }, enabled = index > 0)
+                        TextAction("아래로", { watchlist.move(stock.symbol, 1) }, enabled = index < watched.lastIndex)
+                        TextAction("삭제", { watchlist.remove(stock.symbol) })
+                    } else if (quote != null) {
+                        Column(Modifier.padding(start = 8.dp), horizontalAlignment = Alignment.End) {
+                            PriceText(quote, stock.country, live)
+                            RateText(quote.changeRate, Modifier.dimmedUnless(live && quote.realtime))
                         }
+                    } else {
+                        Text("–")
                     }
                 }
             }
@@ -186,23 +172,27 @@ fun WatchPanel(
 }
 
 @Composable
-private fun SearchResults(query: String, watchlist: Watchlist, watched: List<Stock>, catalog: StockCatalog) {
+fun SearchPanel(query: String, watchlist: Watchlist, watched: List<Stock>, catalog: StockCatalog) {
     val stocks by catalog.stocks.collectAsState()
     val results by produceState(emptyList<Stock>(), stocks, query) {
         value = withContext(Dispatchers.Default) { searchStocks(stocks, query) }
     }
     if (results.isEmpty()) {
-        Message(if (stocks.isEmpty()) "종목 목록을 받는 중입니다…" else "찾는 종목이 없습니다.")
+        if (query.isNotBlank()) Message(if (stocks.isEmpty()) "종목 목록을 받는 중입니다…" else "찾는 종목이 없습니다.")
         return
     }
     LazyColumn {
         items(results, key = { it.symbol }) { stock ->
             val added = watched.any { it.symbol == stock.symbol }
             val toggle = { if (added) watchlist.remove(stock.symbol) else watchlist.add(stock) }
-            StockRow(stock.name, selected = false, onClick = toggle) {
-                Row {
-                    SymbolText(stock, Modifier.weight(1f))
-                    Text(if (added) "추가됨" else "추가", color = MaterialTheme.colorScheme.primary)
+            StockRow(selected = false, onClick = toggle) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        StockName(stock.name)
+                        Label("${stock.symbol} ${if (stock.country == Country.KR) "국내" else "미국"}")
+                    }
+                    val colors = MaterialTheme.colorScheme
+                    Text(if (added) "추가됨" else "추가", color = if (added) colors.onSurfaceVariant else colors.onSurface)
                 }
             }
         }
@@ -210,34 +200,41 @@ private fun SearchResults(query: String, watchlist: Watchlist, watched: List<Sto
 }
 
 @Composable
-private fun StockRow(name: String, selected: Boolean, onClick: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+private fun StockRow(selected: Boolean, onClick: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val background = if (selected) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent
-    Column(Modifier.fillMaxWidth().background(background).clickable(onClick = onClick).padding(16.dp, 10.dp)) {
-        Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
-        content()
-    }
+    Column(
+        Modifier.fillMaxWidth().background(background).clickable(onClick = onClick).padding(16.dp, 8.dp),
+        content = content,
+    )
 }
 
 @Composable
-private fun SymbolText(stock: Stock, modifier: Modifier) = Text(
-    "${stock.symbol} · ${if (stock.country == Country.KR) "국내" else "미국"}",
+private fun StockName(name: String, modifier: Modifier = Modifier) =
+    Text(name, modifier, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+
+@Composable
+private fun Label(text: String, modifier: Modifier = Modifier) = Text(
+    text,
     modifier,
-    style = MaterialTheme.typography.bodyMedium,
+    style = MaterialTheme.typography.labelMedium,
     color = MaterialTheme.colorScheme.onSurfaceVariant,
 )
 
 @Composable
-private fun PriceText(quote: Quote, country: Country, live: Boolean) {
-    val color = signColor(quote.changeRate)
-    Row(
-        modifier = Modifier.dimmedUnless(live && quote.realtime),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        if (!quote.realtime) Text("실시간 아님", color = MaterialTheme.colorScheme.error)
-        Text(formatPrice(quote.price, country), color = color)
-        quote.changeRate?.let { Text(formatRate(it), color = color) }
-    }
-}
+private fun NotRealtime() =
+    Text("실시간 아님", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
 
 @Composable
-private fun Message(text: String) = Text(text, Modifier.padding(16.dp))
+private fun PriceText(quote: Quote, country: Country, live: Boolean) =
+    PriceText(quote.price, country, fresh = live && quote.realtime)
+
+@Composable
+private fun PriceText(price: BigDecimal, country: Country, fresh: Boolean) =
+    Text(formatPrice(price, country), Modifier.dimmedUnless(fresh), style = MaterialTheme.typography.titleMedium)
+
+@Composable
+fun RateText(rate: BigDecimal?, modifier: Modifier = Modifier) =
+    Text(rate?.let(::formatRate) ?: "–", modifier, color = signColor(rate))
+
+@Composable
+private fun Message(text: String) = Text(text, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)

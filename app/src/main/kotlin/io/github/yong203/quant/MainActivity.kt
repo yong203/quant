@@ -10,9 +10,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -25,6 +23,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import io.github.yong203.quant.ui.MainScreen
+import io.github.yong203.quant.ui.QuantTheme
 import io.github.yong203.quant.ui.SettingsScreen
 import io.github.yong203.quant.ui.SettingsViewModel
 import kotlinx.coroutines.launch
@@ -42,6 +41,7 @@ class MainActivity : ComponentActivity() {
             repeatOnLifecycle(Lifecycle.State.STARTED) { app.monitor.run() }
         }
         setContent {
+            val listOpen by settings.listOpen.collectAsState()
             val keepScreenOn by settings.keepScreenOn.collectAsState()
             val view = LocalView.current
             SideEffect { view.keepScreenOn = keepScreenOn }
@@ -49,7 +49,7 @@ class MainActivity : ComponentActivity() {
             var showSettings by rememberSaveable { mutableStateOf(false) }
             BackHandler(enabled = showSettings) { showSettings = false }
 
-            MaterialTheme(colorScheme = darkColorScheme()) {
+            QuantTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     val modifier = Modifier.fillMaxSize().safeDrawingPadding()
                     if (showSettings) {
@@ -65,6 +65,8 @@ class MainActivity : ComponentActivity() {
                             monitor = app.monitor,
                             watchlist = app.watchlist,
                             catalog = app.catalog,
+                            listOpen = listOpen,
+                            onListOpenChange = settings::setListOpen,
                             onOpenSettings = { showSettings = true },
                             modifier = modifier,
                         )
