@@ -102,12 +102,17 @@ fun gauges(
 fun score(value: Double, previous: List<Double>): Score {
     val lower = previous.count { it < value }
     val higher = previous.count { it > value }
+    return rankScore(lower, higher, previous.size, zScore(value, previous))
+}
+
+/** 비교한 [count]일 가운데 [lower]일은 더 낮고 [higher]일은 더 높을 때의 위치와 순위. */
+fun rankScore(lower: Int, higher: Int, count: Int, z: Double?): Score {
     val high = lower >= higher
     return Score(
-        position = (lower + (previous.size - lower - higher) / 2.0) / previous.size,
+        position = (lower + (count - lower - higher) / 2.0) / count,
         high = high,
-        tail = (((if (high) higher else lower) + 1.0) / (previous.size + 1)).coerceAtMost(0.5),
-        z = zScore(value, previous),
+        tail = (((if (high) higher else lower) + 1.0) / (count + 1)).coerceAtMost(0.5),
+        z = z,
     )
 }
 

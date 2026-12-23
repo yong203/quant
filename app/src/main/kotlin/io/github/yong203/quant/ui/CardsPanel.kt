@@ -34,10 +34,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.yong203.quant.monitor.Feed
 import io.github.yong203.quant.monitor.Gauge
+import io.github.yong203.quant.monitor.Gauges
 import io.github.yong203.quant.monitor.History
 import io.github.yong203.quant.monitor.PERIODS
 import io.github.yong203.quant.monitor.Quote
-import io.github.yong203.quant.monitor.Score
 import io.github.yong203.quant.monitor.Stock
 import io.github.yong203.quant.monitor.gauges
 import io.github.yong203.quant.toss.Country
@@ -122,17 +122,53 @@ private fun StockCard(
     onClick: () -> Unit,
     modifier: Modifier,
 ) {
-    val priceFresh = live && quote?.realtime == true
     val gauges = remember(history.value, quote?.price, quote?.day, today, stock.country) {
         gauges(history.value, quote?.price, quote?.day, today, hasFlows = stock.country == Country.KR)
     }
-    val shape = MaterialTheme.shapes.small
+    CardContent(
+        stock = stock,
+        item = item,
+        itemFresh = itemFresh,
+        quote = quote,
+        live = live,
+        gauges = gauges,
+        fresh = history.fresh,
+        status = {
+            when {
+                history.error != null -> SmallText("지표를 받지 못함", MaterialTheme.colorScheme.error)
+                history.value == null -> Label("지표를 불러오는 중…")
+                else -> Label(
+                    gauges.volumeRate?.let { "오늘 거래량 20일 평균의 ${formatShare(it)}" }.orEmpty(),
+                    Modifier.dimmedUnless(history.fresh),
+                )
+            }
+        },
+        modifier = modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable(onClick = onClick),
+    )
+}
+
+/**
+ * 카드의 모양. 안내서의 예시도 이것으로 그린다.
+ *
+ * @param fresh [gauges]를 계속 갱신하고 있는지.
+ * @param status 손익 옆의 한 줄.
+ */
+@Composable
+fun CardContent(
+    stock: Stock,
+    item: Holdings.Item?,
+    itemFresh: Boolean,
+    quote: Quote?,
+    live: Boolean,
+    gauges: Gauges,
+    fresh: Boolean,
+    status: @Composable () -> Unit,
+    modifier: Modifier,
+) {
+    val priceFresh = live && quote?.realtime == true
     Column(
         modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
-            .clickable(onClick = onClick)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.small)
             .padding(12.dp, 4.dp),
     ) {
         Column(Modifier.height(SUMMARY_HEIGHT)) {
@@ -152,24 +188,17 @@ private fun StockCard(
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (item != null) Profit(item, stock.country, Modifier.weight(1f).dimmedUnless(itemFresh))
-                when {
-                    history.error != null -> SmallText("지표를 받지 못함", MaterialTheme.colorScheme.error)
-                    history.value == null -> Label("지표를 불러오는 중…")
-                    else -> Label(
-                        gauges.volumeRate?.let { "오늘 거래량 20일 평균의 ${formatShare(it)}" }.orEmpty(),
-                        Modifier.dimmedUnless(history.fresh),
-                    )
-                }
+                status()
             }
         }
         Row(Modifier.fillMaxWidth().weight(1f)) {
             GaugeColumn("", "", Modifier.width(PERIOD_WIDTH)) { index ->
                 Label("${PERIODS[index]}일", Modifier.align(Alignment.Start).padding(bottom = 18.dp))
             }
-            Gauges("가격", gauges.price, priceFresh && history.fresh)
-            Gauges("거래량", gauges.volume, history.fresh)
-            gauges.foreigner?.let { Gauges("외국인", it, history.fresh, netShare(it)) }
-            gauges.institution?.let { Gauges("기관", it, history.fresh, netShare(it)) }
+            MeasureColumn("가격", gauges.price, priceFresh && fresh)
+            MeasureColumn("거래량", gauges.volume, fresh)
+            gauges.foreigner?.let { MeasureColumn("외국인", it, fresh, netShare(it)) }
+            gauges.institution?.let { MeasureColumn("기관", it, fresh, netShare(it)) }
         }
     }
 }
@@ -185,14 +214,14 @@ private fun Profit(item: Holdings.Item, country: Country, modifier: Modifier) {
 }
 
 @Composable
-private fun RowScope.Gauges(title: String, gauge: Gauge, fresh: Boolean, netShare: String = "") {
+private fun RowScope.MeasureColumn(title: String, gauge: Gauge, fresh: Boolean, netShare: String = "") {
     val note = when {
         gauge.provisional -> " 잠정"
         else -> gauge.asOf?.let { " ${it.monthValue}/${it.dayOfMonth}" }.orEmpty()
     }
     GaugeColumn(title + note, netShare, Modifier.weight(1f).dimmedUnless(fresh)) { index ->
         val score = gauge.scores[index]
-        Dial(score, Modifier.fillMaxWidth().weight(1f).padding(horizontal = 4.dp))
+        Dial(score?.position, Modifier.fillMaxWidth().weight(1f).padding(horizontal = 4.dp))
         Text(score?.let(::formatRank) ?: "–", maxLines = 1)
         Label(score?.z?.let(::formatZ) ?: "–")
     }
@@ -221,11 +250,11 @@ private fun GaugeColumn(
     }
 }
 
-/** 반원 계기판. 바늘이 가리키는 구간만 밝게 하고, [score]가 null이면 바늘을 그리지 않는다. */
+/** 반원 계기판. [position]이 속한 구간만 밝게 하고, null이면 바늘을 그리지 않는다. */
 @Composable
-private fun Dial(score: Score?, modifier: Modifier) {
+fun Dial(position: Double?, modifier: Modifier) {
     val needle = MaterialTheme.colorScheme.onSurface
-    val current = score?.let { gaugeZone(it.position) }
+    val current = position?.let(::gaugeZone)
     Canvas(modifier) {
         val stroke = ARC_WIDTH.toPx()
         val hub = NEEDLE_WIDTH.toPx() * 1.5f
@@ -243,8 +272,8 @@ private fun Dial(score: Score?, modifier: Modifier) {
                 style = Stroke(stroke),
             )
         }
-        if (score != null) {
-            val radians = angle(score.position) * PI / 180
+        if (position != null) {
+            val radians = angle(position) * PI / 180
             // 바깥 구간은 좁아서 바늘이 호에 닿으면 색이 가려진다.
             val length = outer - stroke - NEEDLE_WIDTH.toPx()
             val tip = center + Offset((cos(radians) * length).toFloat(), (sin(radians) * length).toFloat())

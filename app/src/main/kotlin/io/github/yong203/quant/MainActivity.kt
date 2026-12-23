@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import io.github.yong203.quant.ui.GuideScreen
 import io.github.yong203.quant.ui.MainScreen
 import io.github.yong203.quant.ui.QuantTheme
 import io.github.yong203.quant.ui.SettingsScreen
@@ -49,6 +50,7 @@ class MainActivity : ComponentActivity() {
             SideEffect { view.keepScreenOn = keepScreenOn }
 
             var showSettings by rememberSaveable { mutableStateOf(false) }
+            var showGuide by rememberSaveable { mutableStateOf(false) }
             // 카드를 눌러 들어온 상세 화면에서만 뒤로 가기가 카드 화면으로 돌아간다.
             var openedFromCard by rememberSaveable { mutableStateOf(false) }
             val changeCardsOpen = { open: Boolean ->
@@ -57,6 +59,7 @@ class MainActivity : ComponentActivity() {
             }
             BackHandler(enabled = openedFromCard && !cardsOpen) { changeCardsOpen(true) }
             BackHandler(enabled = showSettings) { showSettings = false }
+            BackHandler(enabled = showGuide) { showGuide = false }
 
             QuantTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
@@ -69,6 +72,8 @@ class MainActivity : ComponentActivity() {
                             onBack = { showSettings = false },
                             modifier = modifier,
                         )
+                    } else if (showGuide) {
+                        GuideScreen(onBack = { showGuide = false }, modifier = modifier)
                     } else {
                         MainScreen(
                             monitor = app.monitor,
@@ -85,6 +90,7 @@ class MainActivity : ComponentActivity() {
                             onListOpenChange = settings::setListOpen,
                             selected = selectedStock,
                             onSelect = settings::setSelectedStock,
+                            onOpenGuide = { showGuide = true },
                             onOpenSettings = { showSettings = true },
                             modifier = modifier,
                         )

@@ -54,6 +54,7 @@ fun MainScreen(
     onListOpenChange: (Boolean) -> Unit,
     selected: String?,
     onSelect: (String) -> Unit,
+    onOpenGuide: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -61,7 +62,7 @@ fun MainScreen(
     val blocked = (connection as? Connection.Blocked)?.error
 
     Column(modifier) {
-        TopBar(monitor, connection, cardsOpen, onCardsOpenChange, onOpenSettings)
+        TopBar(monitor, connection, cardsOpen, onCardsOpenChange, onOpenGuide, onOpenSettings)
         HorizontalDivider()
         when (blocked) {
             null -> Panels(
@@ -105,6 +106,7 @@ private fun TopBar(
     connection: Connection,
     cardsOpen: Boolean,
     onCardsOpenChange: (Boolean) -> Unit,
+    onOpenGuide: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
     val indices by monitor.indices.collectAsState()
@@ -140,7 +142,10 @@ private fun TopBar(
         }
         Spacer(Modifier.weight(1f))
         ConnectionLabel(connection)
-        TextAction("설정", onOpenSettings)
+        Row {
+            TextAction("안내", onOpenGuide)
+            TextAction("설정", onOpenSettings)
+        }
     }
 }
 
