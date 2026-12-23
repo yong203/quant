@@ -45,6 +45,22 @@ class Candle(
 @Serializable
 class CandlePage(val candles: List<Candle>, val nextBefore: String?)
 
+/** 하루치 투자자별 거래량. 장중 잠정치에는 [individual]과 [otherCorporation]이 없다. */
+@Serializable
+class InvestorRecord(
+    val date: Date,
+    val individual: InvestorVolume?,
+    val foreigner: InvestorVolume,
+    val institution: InvestorVolume,
+    val otherCorporation: InvestorVolume?,
+)
+
+@Serializable
+class InvestorVolume(val buyVolume: Decimal, val netBuyVolume: Decimal)
+
+@Serializable
+class InvestorPage(val records: List<InvestorRecord>)
+
 @Serializable
 class ExchangeRate(val midRate: Decimal)
 

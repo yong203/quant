@@ -1,0 +1,249 @@
+package io.github.yong203.quant.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import io.github.yong203.quant.monitor.Feed
+import io.github.yong203.quant.monitor.Gauge
+import io.github.yong203.quant.monitor.History
+import io.github.yong203.quant.monitor.PERIODS
+import io.github.yong203.quant.monitor.Quote
+import io.github.yong203.quant.monitor.Score
+import io.github.yong203.quant.monitor.Stock
+import io.github.yong203.quant.monitor.gauges
+import io.github.yong203.quant.toss.Country
+import io.github.yong203.quant.toss.Holdings
+import java.time.LocalDate
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.min
+import kotlin.math.sin
+
+private const val COLUMNS = 3
+private val GAP = 6.dp
+
+/** 이보다 낮으면 계기판을 읽기 어려워 두 줄을 맞추지 않고 스크롤한다. */
+private val MIN_CARD_HEIGHT = 280.dp
+private val PERIOD_WIDTH = 32.dp
+
+/** 한글이 섞이면 줄이 높아지므로, 카드와 열마다 계기판의 위치가 같도록 고정한다. */
+private val SUMMARY_HEIGHT = 62.dp
+private val TITLE_HEIGHT = 18.dp
+
+private const val ZONE_GAP_DEGREES = 1.5f
+private val ARC_WIDTH = 9.dp
+private val NEEDLE_WIDTH = 2.dp
+
+/** 보유·관심 종목을 한눈에 보는 카드 격자. */
+@Composable
+fun CardsPanel(
+    stocks: List<Stock>,
+    holdings: Feed<Holdings>,
+    quotes: Map<String, Quote>,
+    histories: Map<String, Feed<History>>,
+    today: Map<Country, LocalDate?>,
+    live: Boolean,
+    onOpen: (String) -> Unit,
+) {
+    Column(Modifier.fillMaxSize()) {
+        holdings.error?.let {
+            Text(
+                "보유 주식을 받지 못했습니다. " + errorMessage(it),
+                Modifier.padding(16.dp, 8.dp),
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+        if (stocks.isEmpty()) Message("보유 종목이나 관심 종목이 여기에 보입니다. 관심 종목은 상세 화면의 왼쪽 목록에서 추가하세요.")
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val height = ((maxHeight - GAP * 3) / 2).coerceAtLeast(MIN_CARD_HEIGHT)
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(COLUMNS),
+                contentPadding = PaddingValues(GAP),
+                horizontalArrangement = Arrangement.spacedBy(GAP),
+                verticalArrangement = Arrangement.spacedBy(GAP),
+            ) {
+                items(stocks, key = { it.symbol }) { stock ->
+                    StockCard(
+                        stock = stock,
+                        item = holdings.value?.items?.find { it.symbol == stock.symbol },
+                        itemFresh = holdings.fresh,
+                        quote = quotes[stock.symbol],
+                        live = live,
+                        history = histories[stock.symbol] ?: Feed(),
+                        today = today[stock.country],
+                        onClick = { onOpen(stock.symbol) },
+                        modifier = Modifier.height(height),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StockCard(
+    stock: Stock,
+    item: Holdings.Item?,
+    itemFresh: Boolean,
+    quote: Quote?,
+    live: Boolean,
+    history: Feed<History>,
+    today: LocalDate?,
+    onClick: () -> Unit,
+    modifier: Modifier,
+) {
+    val priceFresh = live && quote?.realtime == true
+    val gauges = remember(history.value, quote?.price, quote?.day, today, stock.country) {
+        gauges(history.value, quote?.price, quote?.day, today, hasFlows = stock.country == Country.KR)
+    }
+    val shape = MaterialTheme.shapes.small
+    Column(
+        modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+            .clickable(onClick = onClick)
+            .padding(12.dp, 6.dp),
+    ) {
+        Column(Modifier.height(SUMMARY_HEIGHT)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StockName(stock.name, Modifier.weight(1f))
+                when {
+                    quote != null -> PriceText(quote, stock.country, live)
+                    // 실시간 시세가 아직 없으면 보유 조회에 담긴 현재가를 쓴다.
+                    item != null -> PriceText(item.lastPrice, stock.country, itemFresh)
+                    else -> Text("–")
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Label(stock.symbol)
+                if (quote?.realtime == false) NotRealtime()
+                RateText(quote?.changeRate, Modifier.weight(1f).dimmedUnless(priceFresh), TextAlign.End)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (item != null) Profit(item, stock.country, Modifier.weight(1f).dimmedUnless(itemFresh))
+                when {
+                    history.error != null -> SmallText("지표를 받지 못함", MaterialTheme.colorScheme.error)
+                    history.value == null -> Label("지표를 불러오는 중…")
+                    else -> Label(
+                        gauges.volumeRate?.let { "오늘 거래량 20일 평균의 ${formatShare(it)}" }.orEmpty(),
+                        Modifier.dimmedUnless(history.fresh),
+                    )
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().weight(1f)) {
+            GaugeColumn("", Modifier.width(PERIOD_WIDTH)) { index ->
+                Label("${PERIODS[index]}일", Modifier.align(Alignment.Start).padding(bottom = 18.dp))
+            }
+            Gauges("가격", gauges.price, priceFresh && history.fresh)
+            Gauges("거래량", gauges.volume, history.fresh)
+            gauges.foreigner?.let { Gauges("외국인", it, history.fresh) }
+            gauges.institution?.let { Gauges("기관", it, history.fresh) }
+        }
+    }
+}
+
+@Composable
+private fun Profit(item: Holdings.Item, country: Country, modifier: Modifier) {
+    val profit = item.profitLoss
+    val amount = signed(profit.amountAfterCost, if (country == Country.KR) ::formatKrw else ::formatUsd)
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Label("손익")
+        SmallText("$amount  ${formatRate(profit.rateAfterCost)}", signColor(profit.amountAfterCost))
+    }
+}
+
+@Composable
+private fun RowScope.Gauges(title: String, gauge: Gauge, fresh: Boolean) {
+    val note = when {
+        gauge.provisional -> " 잠정"
+        else -> gauge.asOf?.let { " ${it.monthValue}/${it.dayOfMonth}" }.orEmpty()
+    }
+    GaugeColumn(title + note, Modifier.weight(1f).dimmedUnless(fresh)) { index ->
+        val score = gauge.scores[index]
+        Dial(score, Modifier.fillMaxWidth().weight(1f).padding(horizontal = 4.dp))
+        Text(score?.let(::formatRank) ?: "–", maxLines = 1)
+        Label(score?.z?.let(::formatZ) ?: "–")
+    }
+}
+
+/** 머리글 아래에 기간마다 한 칸씩 둔다. */
+@Composable
+private fun GaugeColumn(title: String, modifier: Modifier, cell: @Composable ColumnScope.(Int) -> Unit) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Label(title, Modifier.height(TITLE_HEIGHT))
+        for (index in PERIODS.indices) {
+            Column(
+                Modifier.fillMaxWidth().weight(1f).padding(top = 2.dp),
+                verticalArrangement = Arrangement.Bottom,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) { cell(index) }
+        }
+    }
+}
+
+/** 반원 계기판. 바늘이 가리키는 구간만 밝게 하고, [score]가 null이면 바늘을 그리지 않는다. */
+@Composable
+private fun Dial(score: Score?, modifier: Modifier) {
+    val needle = MaterialTheme.colorScheme.onSurface
+    val current = score?.let { gaugeZone(it.position) }
+    Canvas(modifier) {
+        val stroke = ARC_WIDTH.toPx()
+        val hub = NEEDLE_WIDTH.toPx() * 1.5f
+        val outer = min(size.width / 2, size.height - hub)
+        val radius = outer - stroke / 2
+        val center = Offset(size.width / 2, size.height - hub)
+        for (zone in GAUGE_ZONES) {
+            drawArc(
+                color = if (zone == current) zone.color else zone.color.copy(alpha = UNLIT_ZONE_ALPHA),
+                startAngle = angle(zone.from) + ZONE_GAP_DEGREES / 2,
+                sweepAngle = angle(zone.to) - angle(zone.from) - ZONE_GAP_DEGREES,
+                useCenter = false,
+                topLeft = center - Offset(radius, radius),
+                size = Size(radius * 2, radius * 2),
+                style = Stroke(stroke),
+            )
+        }
+        if (score != null) {
+            val radians = angle(score.position) * PI / 180
+            // 바깥 구간은 좁아서 바늘이 호에 닿으면 색이 가려진다.
+            val length = outer - stroke - NEEDLE_WIDTH.toPx()
+            val tip = center + Offset((cos(radians) * length).toFloat(), (sin(radians) * length).toFloat())
+            drawLine(needle, center, tip, NEEDLE_WIDTH.toPx(), StrokeCap.Round)
+            drawCircle(needle, hub, center)
+        }
+    }
+}
+
+/** 왼쪽 끝이 0, 위가 0.5, 오른쪽 끝이 1인 그리기 각도. */
+private fun angle(position: Double): Float = 180f + position.toFloat() * 180f

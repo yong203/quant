@@ -1,5 +1,6 @@
 package io.github.yong203.quant.ui
 
+import io.github.yong203.quant.monitor.Score
 import io.github.yong203.quant.toss.Country
 import java.math.BigDecimal
 import org.junit.Assert.assertEquals
@@ -15,5 +16,15 @@ class FormatTest {
         assertEquals("+9.83%", formatRate(BigDecimal("0.0983")))
         assertEquals("-1.00%", formatRate(BigDecimal("-0.01")))
         assertEquals("0.00%", formatRate(BigDecimal("0")))
+    }
+
+    @Test
+    fun `지표에 부호를 붙이고 반올림해 0이면 붙이지 않는다`() {
+        assertEquals("+1.3", formatZ(1.26))
+        assertEquals("-14.1", formatZ(-14.1))
+        assertEquals("0.0", formatZ(-0.04))
+        assertEquals("상위 5%", formatRank(Score(position = 1.0, high = true, tail = 1 / 21.0, z = null)))
+        assertEquals("하위 50%", formatRank(Score(position = 0.49, high = false, tail = 0.5, z = null)))
+        assertEquals("43%", formatShare(BigDecimal("0.4321")))
     }
 }

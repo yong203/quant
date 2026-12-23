@@ -36,6 +36,10 @@ class MarketCalendar(private val country: Country, private val days: List<Market
     fun tradingDay(at: Instant): LocalDate =
         days.filter { day -> day.sessions.any { it.start <= at } }.maxOfOrNull { it.date } ?: dateOutsideCalendar(at)
 
+    /** 거래일 [day]의 장이 [now]에 모두 끝났는지. */
+    fun isFinished(day: LocalDate, now: Instant): Boolean =
+        days.none { it.date == day && it.sessions.any { session -> now < session.end } }
+
     /** 달력이 [now]를 덮지 못하면 null. */
     fun status(now: Instant): String? {
         if (!covers(now)) return null

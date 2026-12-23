@@ -41,6 +41,7 @@ class MainActivity : ComponentActivity() {
             repeatOnLifecycle(Lifecycle.State.STARTED) { app.monitor.run() }
         }
         setContent {
+            val cardsOpen by settings.cardsOpen.collectAsState()
             val listOpen by settings.listOpen.collectAsState()
             val selectedStock by settings.selectedStock.collectAsState()
             val keepScreenOn by settings.keepScreenOn.collectAsState()
@@ -48,6 +49,13 @@ class MainActivity : ComponentActivity() {
             SideEffect { view.keepScreenOn = keepScreenOn }
 
             var showSettings by rememberSaveable { mutableStateOf(false) }
+            // 카드를 눌러 들어온 상세 화면에서만 뒤로 가기가 카드 화면으로 돌아간다.
+            var openedFromCard by rememberSaveable { mutableStateOf(false) }
+            val changeCardsOpen = { open: Boolean ->
+                openedFromCard = false
+                settings.setCardsOpen(open)
+            }
+            BackHandler(enabled = openedFromCard && !cardsOpen) { changeCardsOpen(true) }
             BackHandler(enabled = showSettings) { showSettings = false }
 
             QuantTheme {
@@ -66,6 +74,13 @@ class MainActivity : ComponentActivity() {
                             monitor = app.monitor,
                             watchlist = app.watchlist,
                             catalog = app.catalog,
+                            cardsOpen = cardsOpen,
+                            onCardsOpenChange = changeCardsOpen,
+                            onOpenCard = { symbol ->
+                                settings.setSelectedStock(symbol)
+                                settings.setCardsOpen(false)
+                                openedFromCard = true
+                            },
                             listOpen = listOpen,
                             onListOpenChange = settings::setListOpen,
                             selected = selectedStock,

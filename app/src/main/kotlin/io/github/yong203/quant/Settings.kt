@@ -10,12 +10,16 @@ class Settings(context: Context) {
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
     private val _keepScreenOn = MutableStateFlow(prefs.getBoolean(KEEP_SCREEN_ON, true))
     private val _listOpen = MutableStateFlow(prefs.getBoolean(LIST_OPEN, true))
+    private val _cardsOpen = MutableStateFlow(prefs.getBoolean(CARDS_OPEN, false))
     private val _selectedStock = MutableStateFlow(prefs.getString(SELECTED_STOCK, null))
 
     val keepScreenOn: StateFlow<Boolean> = _keepScreenOn.asStateFlow()
 
     /** 왼쪽 종목 목록을 펼쳤는지. */
     val listOpen: StateFlow<Boolean> = _listOpen.asStateFlow()
+
+    /** 상세 화면 대신 카드 화면을 보고 있는지. */
+    val cardsOpen: StateFlow<Boolean> = _cardsOpen.asStateFlow()
 
     /** 마지막에 고른 종목의 코드. 목록에서 빠진 종목일 수도 있다. */
     val selectedStock: StateFlow<String?> = _selectedStock.asStateFlow()
@@ -30,6 +34,11 @@ class Settings(context: Context) {
         _listOpen.value = open
     }
 
+    fun setCardsOpen(open: Boolean) {
+        prefs.edit { putBoolean(CARDS_OPEN, open) }
+        _cardsOpen.value = open
+    }
+
     fun setSelectedStock(symbol: String) {
         prefs.edit { putString(SELECTED_STOCK, symbol) }
         _selectedStock.value = symbol
@@ -38,6 +47,7 @@ class Settings(context: Context) {
     private companion object {
         const val KEEP_SCREEN_ON = "keepScreenOn"
         const val LIST_OPEN = "listOpen"
+        const val CARDS_OPEN = "cardsOpen"
         const val SELECTED_STOCK = "selectedStock"
     }
 }

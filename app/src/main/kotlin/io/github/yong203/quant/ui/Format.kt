@@ -1,5 +1,6 @@
 package io.github.yong203.quant.ui
 
+import io.github.yong203.quant.monitor.Score
 import io.github.yong203.quant.toss.Country
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -20,6 +21,15 @@ fun signed(value: BigDecimal, format: (BigDecimal) -> String): String =
     (if (value.signum() > 0) "+" else "") + format(value)
 
 fun formatRate(rate: BigDecimal): String = signed(rate) { format("0.00", it.movePointRight(2)) + "%" }
+
+/** 부호가 없는 비율. 0.43이면 43%. */
+fun formatShare(value: BigDecimal): String = format("#,##0", value.movePointRight(2)) + "%"
+
+/** 반올림해서 0이면 부호를 붙이지 않는다. */
+fun formatZ(value: Double): String =
+    signed(BigDecimal(value).setScale(1, RoundingMode.HALF_UP)) { format("0.0", it) }
+
+fun formatRank(score: Score): String = (if (score.high) "상위 " else "하위 ") + formatShare(BigDecimal(score.tail))
 
 fun formatPoint(value: BigDecimal): String = format("#,##0.00", value)
 

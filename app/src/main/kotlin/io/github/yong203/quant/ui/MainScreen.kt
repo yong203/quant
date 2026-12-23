@@ -17,6 +17,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -46,6 +47,9 @@ fun MainScreen(
     monitor: Monitor,
     watchlist: Watchlist,
     catalog: StockCatalog,
+    cardsOpen: Boolean,
+    onCardsOpenChange: (Boolean) -> Unit,
+    onOpenCard: (String) -> Unit,
     listOpen: Boolean,
     onListOpenChange: (Boolean) -> Unit,
     selected: String?,
@@ -57,7 +61,7 @@ fun MainScreen(
     val blocked = (connection as? Connection.Blocked)?.error
 
     Column(modifier) {
-        TopBar(monitor, connection, onOpenSettings)
+        TopBar(monitor, connection, cardsOpen, onCardsOpenChange, onOpenSettings)
         HorizontalDivider()
         when (blocked) {
             null -> Panels(
@@ -65,6 +69,8 @@ fun MainScreen(
                 watchlist = watchlist,
                 catalog = catalog,
                 live = connection == Connection.Live,
+                cardsOpen = cardsOpen,
+                onOpenCard = onOpenCard,
                 listOpen = listOpen,
                 onListOpenChange = onListOpenChange,
                 selected = selected,
@@ -94,7 +100,13 @@ private fun Guide(text: String, actions: @Composable () -> Unit) {
 }
 
 @Composable
-private fun TopBar(monitor: Monitor, connection: Connection, onOpenSettings: () -> Unit) {
+private fun TopBar(
+    monitor: Monitor,
+    connection: Connection,
+    cardsOpen: Boolean,
+    onCardsOpenChange: (Boolean) -> Unit,
+    onOpenSettings: () -> Unit,
+) {
     val indices by monitor.indices.collectAsState()
     val usdKrw by monitor.usdKrw.collectAsState()
     val calendars by monitor.calendars.collectAsState()
@@ -106,10 +118,14 @@ private fun TopBar(monitor: Monitor, connection: Connection, onOpenSettings: () 
     }
 
     Row(
-        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(20.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        Row {
+            Choice("카드", cardsOpen) { onCardsOpenChange(true) }
+            Choice("상세", !cardsOpen) { onCardsOpenChange(false) }
+        }
         indices.value.orEmpty().forEach { index ->
             BarItem(index.name, formatPoint(index.price), indices.fresh) {
                 index.changeRate?.let { Text(formatRate(it), color = signColor(it)) }
@@ -154,12 +170,16 @@ private fun ConnectionLabel(connection: Connection) {
     }
 }
 
+private fun Monitor.tradingDays() = Country.entries.associateWith { today(it)?.date }
+
 @Composable
 private fun Panels(
     monitor: Monitor,
     watchlist: Watchlist,
     catalog: StockCatalog,
     live: Boolean,
+    cardsOpen: Boolean,
+    onOpenCard: (String) -> Unit,
     listOpen: Boolean,
     onListOpenChange: (Boolean) -> Unit,
     selected: String?,
@@ -176,8 +196,26 @@ private fun Panels(
     val stocks = (held + watched).distinctBy { it.symbol }
     // 보유 종목은 조회가 끝나야 목록에 들어오므로, 고른 종목이 아직 없어도 저장한 값을 지우지 않는다.
     val stock = stocks.find { it.symbol == selected }
-    LaunchedEffect(stock?.symbol, stock?.country, interval) {
-        monitor.chart.select(stock?.let { ChartTarget(it.symbol, it.country, interval) })
+    // 보이지 않는 화면의 조회는 멈춘다.
+    LaunchedEffect(cardsOpen, stock?.symbol, stock?.country, interval) {
+        monitor.chart.select(stock?.takeUnless { cardsOpen }?.let { ChartTarget(it.symbol, it.country, interval) })
+    }
+    DisposableEffect(cardsOpen) {
+        monitor.histories.show(cardsOpen)
+        onDispose { monitor.histories.show(false) }
+    }
+
+    if (cardsOpen) {
+        val histories by monitor.histories.state.collectAsState()
+        // 기록을 새로 받지 못해도 거래일이 바뀐 것을 알아야 한다.
+        val today by produceState(monitor.tradingDays()) {
+            while (true) {
+                delay(1.seconds)
+                value = monitor.tradingDays()
+            }
+        }
+        CardsPanel(stocks, holdings, quotes, histories, today, live, onOpenCard)
+        return
     }
 
     Row(Modifier.fillMaxSize()) {

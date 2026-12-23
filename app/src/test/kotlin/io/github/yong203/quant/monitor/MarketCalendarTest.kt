@@ -47,6 +47,17 @@ class MarketCalendarTest {
     }
 
     @Test
+    fun `거래일의 마지막 장이 끝나야 하루가 끝난다`() {
+        val day = LocalDate.parse("2026-03-25")
+        fun MarketCalendar.finished(at: String) = isFinished(day, OffsetDateTime.parse(at).toInstant())
+        assertEquals(false, kr.finished("2026-03-25T15:30:00+09:00"))
+        assertEquals(false, kr.finished("2026-03-25T19:59:59+09:00"))
+        assertEquals(true, kr.finished("2026-03-25T20:00:00+09:00"))
+        assertEquals(false, us.finished("2026-03-26T06:59:59+09:00"))
+        assertEquals(true, us.finished("2026-03-26T07:00:00+09:00"))
+    }
+
+    @Test
     fun `장 상태를 알린다`() {
         assertEquals("프리마켓", kr.at("2026-03-25T08:30:00+09:00"))
         assertEquals("정규장", kr.at("2026-03-25T09:00:00+09:00"))

@@ -37,6 +37,16 @@ class TossClient(private val api: TossApi, private val tokens: TokenManager) {
         ),
     )
 
+    /** 국내 종목만. 최신순이고 [count]는 100개까지. */
+    suspend fun investorTrading(symbol: String, count: Int): List<InvestorRecord> = get(
+        ApiRequest(
+            "api/v1/stocks/$symbol/investor-trading",
+            RateGroup.STOCK_TRADING_TREND,
+            InvestorPage.serializer(),
+            mapOf("count" to "$count"),
+        ),
+    ).records
+
     suspend fun indexPrices(symbols: List<String>): List<IndexPrice> = get(
         ApiRequest(
             "api/v1/market-indicators/prices",

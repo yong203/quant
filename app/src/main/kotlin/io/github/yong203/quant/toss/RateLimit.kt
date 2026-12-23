@@ -11,6 +11,7 @@ enum class RateGroup(val perSecond: Int) {
     ACCOUNT(1),
     ASSET(5),
     STOCK_ALL(1),
+    STOCK_TRADING_TREND(10),
     MARKET_INFO(3),
     MARKET_DATA(15),
     MARKET_DATA_CHART(20),

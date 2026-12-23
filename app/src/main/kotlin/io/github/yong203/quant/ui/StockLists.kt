@@ -21,6 +21,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.yong203.quant.monitor.Feed
@@ -209,32 +210,31 @@ private fun StockRow(selected: Boolean, onClick: () -> Unit, content: @Composabl
 }
 
 @Composable
-private fun StockName(name: String, modifier: Modifier = Modifier) =
+fun StockName(name: String, modifier: Modifier = Modifier) =
     Text(name, modifier, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
 
 @Composable
-private fun Label(text: String, modifier: Modifier = Modifier) = Text(
-    text,
-    modifier,
-    style = MaterialTheme.typography.labelMedium,
-    color = MaterialTheme.colorScheme.onSurfaceVariant,
-)
+fun Label(text: String, modifier: Modifier = Modifier) =
+    SmallText(text, MaterialTheme.colorScheme.onSurfaceVariant, modifier)
 
 @Composable
-private fun NotRealtime() =
-    Text("실시간 아님", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
+fun SmallText(text: String, color: Color, modifier: Modifier = Modifier) =
+    Text(text, modifier, color = color, maxLines = 1, style = MaterialTheme.typography.labelMedium)
 
 @Composable
-private fun PriceText(quote: Quote, country: Country, live: Boolean) =
+fun NotRealtime() = SmallText("실시간 아님", MaterialTheme.colorScheme.error)
+
+@Composable
+fun PriceText(quote: Quote, country: Country, live: Boolean) =
     PriceText(quote.price, country, fresh = live && quote.realtime)
 
 @Composable
-private fun PriceText(price: BigDecimal, country: Country, fresh: Boolean) =
+fun PriceText(price: BigDecimal, country: Country, fresh: Boolean) =
     Text(formatPrice(price, country), Modifier.dimmedUnless(fresh), style = MaterialTheme.typography.titleMedium)
 
 @Composable
-fun RateText(rate: BigDecimal?, modifier: Modifier = Modifier) =
-    Text(rate?.let(::formatRate) ?: "–", modifier, color = signColor(rate))
+fun RateText(rate: BigDecimal?, modifier: Modifier = Modifier, align: TextAlign? = null) =
+    Text(rate?.let(::formatRate) ?: "–", modifier, color = signColor(rate), textAlign = align)
 
 @Composable
-private fun Message(text: String) = Text(text, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+fun Message(text: String) = Text(text, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)

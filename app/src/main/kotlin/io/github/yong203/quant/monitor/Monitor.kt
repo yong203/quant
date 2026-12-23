@@ -52,8 +52,11 @@ sealed interface Connection {
     data class Blocked(val error: TossException) : Connection
 }
 
-/** @property changeRate 전일 종가 대비 소수 비율. 아직 계산하지 못했으면 null. */
-data class Quote(val price: BigDecimal, val changeRate: BigDecimal?, val realtime: Boolean)
+/**
+ * @property changeRate 전일 종가 대비 소수 비율. 아직 계산하지 못했으면 null.
+ * @property day 시세가 속한 거래일. 달력이 없어 알 수 없으면 null.
+ */
+data class Quote(val price: BigDecimal, val changeRate: BigDecimal?, val realtime: Boolean, val day: LocalDate?)
 
 data class IndexQuote(val name: String, val price: BigDecimal, val changeRate: BigDecimal?)
 
@@ -98,12 +101,14 @@ class Monitor(
 
     val chart = Chart(toss, tradingDay = { country, at -> tradingDay(_calendars.value, country, at) })
 
+    val histories = Histories(toss, tracked, ::today)
+
     val quotes: Flow<Map<String, Quote>> =
         combine(ticks, bases, calendars, tracked, stream.rejected) { ticks, bases, calendars, tracked, rejected ->
             ticks.mapValues { (symbol, tick) ->
                 val day = tradingDay(calendars, tracked[symbol], tick.asOf)
                 val close = bases[symbol]?.takeIf { it.day == day }?.close
-                Quote(tick.price, close?.let { changeRate(tick.price, it) }, symbol !in rejected)
+                Quote(tick.price, close?.let { changeRate(tick.price, it) }, symbol !in rejected, day)
             }
         }.conflate().flowOn(Dispatchers.Default)
 
@@ -138,6 +143,7 @@ class Monitor(
                 launch { stream.run(tracked, ::onTrade) }
                 launch { followConnection() }
                 launch { chart.run() }
+                launch { histories.run() }
                 launch { loadBases() }
                 launch { pollCalendar(Country.KR) { MarketCalendar.kr(toss.krCalendar()) } }
                 launch { pollCalendar(Country.US) { MarketCalendar.us(toss.usCalendar()) } }
@@ -261,6 +267,14 @@ class Monitor(
         country: Country?,
         at: Instant,
     ): LocalDate? = calendars[country]?.value?.takeIf { it.covers(now()) }?.tradingDay(at)
+
+    /** 지금의 거래일. 지금을 덮는 달력이 없으면 null. */
+    fun today(country: Country): DayState? {
+        val at = now()
+        val calendar = _calendars.value.getValue(country).value?.takeIf { it.covers(at) } ?: return null
+        val day = calendar.tradingDay(at)
+        return DayState(day, calendar.isFinished(day, at))
+    }
 
     private suspend fun pollCalendar(country: Country, load: suspend () -> MarketCalendar) =
         poll({ change -> _calendars.update { it + (country to change(it.getValue(country))) } }, 1.hours, load)
