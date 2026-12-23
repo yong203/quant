@@ -30,7 +30,13 @@ interface SecretKeys {
  * 토스 키를 암호화해 [file]에 둔다. 저장할 때마다 새 암호 키를 만들고 그 이름을 암호문과 한 파일에 적는다.
  * 파일은 한 번에 바뀌고 옛 암호 키는 그 뒤에 지우므로, 저장이 중간에 끊겨도 이전 값을 읽을 수 있다.
  */
-class EncryptedCredentialStore(private val file: File, private val keys: SecretKeys) : CredentialStore {
+class EncryptedCredentialStore(
+    private val file: File,
+    private val keys: SecretKeys,
+    private val replace: (from: File, to: File) -> Unit = { from, to ->
+        Files.move(from.toPath(), to.toPath(), ATOMIC_MOVE)
+    },
+) : CredentialStore {
     private val temp = File(file.path + ".tmp")
 
     override suspend fun load(): Credentials? = withContext(Dispatchers.IO) {
@@ -41,6 +47,10 @@ class EncryptedCredentialStore(private val file: File, private val keys: SecretK
         } catch (e: GeneralSecurityException) {
             throw TossException.UnreadableCredentials(e)
         } catch (e: IllegalArgumentException) {
+            throw TossException.UnreadableCredentials(e)
+        } catch (e: ProviderException) {
+            throw TossException.UnreadableCredentials(e)
+        } catch (e: IOException) {
             throw TossException.UnreadableCredentials(e)
         }
     }
@@ -54,7 +64,7 @@ class EncryptedCredentialStore(private val file: File, private val keys: SecretK
                 it.write(content.toByteArray())
                 it.fd.sync()
             }
-            Files.move(temp.toPath(), file.toPath(), ATOMIC_MOVE)
+            replace(temp, file)
             saved = true
         } finally {
             if (!saved) {

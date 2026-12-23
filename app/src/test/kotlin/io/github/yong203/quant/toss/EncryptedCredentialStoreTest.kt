@@ -19,11 +19,14 @@ class EncryptedCredentialStoreTest {
     private class MemoryKeys : SecretKeys {
         val entries = mutableMapOf<String, SecretKey>()
         var failDelete = false
+        var failCreate = false
 
         override fun names() = entries.keys.toList()
         override fun get(name: String) = entries[name]
-        override fun create(name: String): SecretKey =
-            KeyGenerator.getInstance("AES").apply { init(256) }.generateKey().also { entries[name] = it }
+        override fun create(name: String): SecretKey {
+            if (failCreate) throw ProviderException("create failed")
+            return KeyGenerator.getInstance("AES").apply { init(256) }.generateKey().also { entries[name] = it }
+        }
 
         override fun delete(name: String) {
             if (failDelete) throw ProviderException("delete failed")
@@ -87,6 +90,36 @@ class EncryptedCredentialStoreTest {
         assertNull(store.load())
         assertFalse(file.exists())
         assertTrue(keys.entries.isEmpty())
+    }
+
+    @Test
+    fun `암호 키를 지우지 못해도 삭제는 성공하고 다음 저장 때 지운다`() = runBlocking {
+        store.save(Credentials("old", "a"))
+        keys.failDelete = true
+        store.delete()
+        assertNull(store.load())
+        keys.failDelete = false
+        store.save(Credentials("new", "b"))
+        assertEquals(1, keys.entries.size)
+    }
+
+    @Test
+    fun `암호 키를 만들지 못하면 이전 값이 그대로 남는다`() = runBlocking {
+        store.save(Credentials("old", "a"))
+        keys.failCreate = true
+        assertTrue(runCatching { store.save(Credentials("new", "b")) }.exceptionOrNull() is ProviderException)
+        assertLoaded("old", "a")
+        assertEquals(1, keys.entries.size)
+    }
+
+    @Test
+    fun `파일을 교체하지 못하면 이전 값이 그대로 남는다`() = runBlocking {
+        store.save(Credentials("old", "a"))
+        val failing = EncryptedCredentialStore(file, keys) { _, _ -> throw IOException("move failed") }
+        assertTrue(runCatching { failing.save(Credentials("new", "b")) }.exceptionOrNull() is IOException)
+        assertLoaded("old", "a")
+        assertEquals(1, keys.entries.size)
+        assertEquals(listOf("credentials"), folder.root.list()?.toList())
     }
 
     @Test

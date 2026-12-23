@@ -28,6 +28,21 @@ sealed class TossException(message: String, cause: Throwable? = null) : Exceptio
     class UnexpectedResponse(cause: Throwable) : TossException("unexpected response", cause)
 
     /** 그 밖의 오류 응답. 본문을 해석하지 못하면 [code]가 null이다. */
-    class Api(val status: Int, val code: String?, val userMessage: String?, val requestId: String?) :
-        TossException("HTTP $status $code (requestId=$requestId)")
+    class Api(
+        val status: Int,
+        val code: String?,
+        val userMessage: String?,
+        val requestId: String?,
+        val issuingToken: Boolean = false,
+    ) : TossException("HTTP $status $code (requestId=$requestId)") {
+        fun whileIssuingToken() = Api(status, code, userMessage, requestId, issuingToken = true)
+    }
+
+    /** 키나 설정을 바꾸기 전에는 다시 해도 안 되는 오류. 되풀이하면 토큰 발급만 반복한다. */
+    val isPermanent: Boolean
+        get() = when (this) {
+            is NoCredentials, is UnreadableCredentials, is InvalidCredentials, is IpNotAllowed, is TokenRejected -> true
+            is Api -> issuingToken && status in 400..499
+            is RateLimited, is Network, is UnexpectedResponse -> false
+        }
 }

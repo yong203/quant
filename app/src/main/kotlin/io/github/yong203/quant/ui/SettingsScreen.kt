@@ -1,6 +1,7 @@
 package io.github.yong203.quant.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -37,32 +38,35 @@ fun SettingsScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(
-        modifier = modifier.verticalScroll(rememberScrollState()).padding(24.dp).widthIn(max = 640.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onBack) { Text("뒤로") }
-            Text("설정", style = MaterialTheme.typography.headlineSmall)
-        }
-
-        Text("토스 API 키", style = MaterialTheme.typography.titleMedium)
-        if (viewModel.editing) KeyForm(viewModel) else RegisteredKey(viewModel)
-        when {
-            viewModel.busy -> Text("확인하는 중…")
-            else -> viewModel.notice?.let {
-                Text(it.text, color = MaterialTheme.colorScheme.run { if (it.isError) error else primary })
+    // 화면을 채우는 크기는 Box가 받고, 안쪽 Column의 폭만 제한한다.
+    Box(modifier.verticalScroll(rememberScrollState())) {
+        Column(
+            modifier = Modifier.padding(24.dp).widthIn(max = 640.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onBack) { Text("뒤로") }
+                Text("설정", style = MaterialTheme.typography.headlineSmall)
             }
-        }
 
-        HorizontalDivider()
-
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("화면 켜 두기", style = MaterialTheme.typography.titleMedium)
-                Text("앱이 떠 있는 동안 화면이 꺼지지 않습니다.", style = MaterialTheme.typography.bodyMedium)
+            Text("토스 API 키", style = MaterialTheme.typography.titleMedium)
+            if (viewModel.editing) KeyForm(viewModel) else RegisteredKey(viewModel)
+            when {
+                viewModel.busy -> Text("확인하는 중…")
+                else -> viewModel.notice?.let {
+                    Text(it.text, color = MaterialTheme.colorScheme.run { if (it.isError) error else primary })
+                }
             }
-            Switch(checked = keepScreenOn, onCheckedChange = onKeepScreenOnChange)
+
+            HorizontalDivider()
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("화면 켜 두기", style = MaterialTheme.typography.titleMedium)
+                    Text("앱이 떠 있는 동안 화면이 꺼지지 않습니다.", style = MaterialTheme.typography.bodyMedium)
+                }
+                Switch(checked = keepScreenOn, onCheckedChange = onKeepScreenOnChange)
+            }
         }
     }
 }

@@ -1,6 +1,7 @@
 package io.github.yong203.quant.toss
 
 import java.io.IOException
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration
@@ -52,6 +53,7 @@ class TossTest {
     private val store = MemoryStore(Credentials("id", "secret"))
     private val issuedCount = AtomicInteger()
     private val waits = mutableListOf<Duration>()
+    private val paces = CopyOnWriteArrayList<Duration>()
     private var clock = Duration.ZERO
 
     @Volatile private var validToken = ""
@@ -84,7 +86,7 @@ class TossTest {
             }
         }
         server.start()
-        val api = TossApi(server.url("/"), OkHttpClient()) { waits += it }
+        val api = TossApi(server.url("/"), OkHttpClient(), pace = { paces += it }) { waits += it }
         tokens = TokenManager(scope, store, api::issueToken) { clock }
         client = TossClient(api, tokens)
     }
@@ -216,6 +218,23 @@ class TossTest {
         accountsReply = { rateLimited(60) }
         assertFailure<TossException.RateLimited>()
         assertEquals(emptyList<Duration>(), waits)
+    }
+
+    @Test
+    fun `오래 멈춘 묶음에는 다음 요청도 기다리지 않고 바로 알린다`() = runBlocking {
+        accountsReply = { rateLimited(60) }
+        assertFailure<TossException.RateLimited>()
+        val sent = server.requestCount
+        paces.clear()
+        assertFailure<TossException.RateLimited>()
+        assertEquals(sent, server.requestCount)
+        assertEquals(emptyList<Duration>(), paces.filter { it > 10.seconds })
+    }
+
+    @Test
+    fun `순서를 기다리는 시간이 길어도 한도 초과로 보지 않는다`() = runBlocking {
+        accountsTogether(20)
+        assertTrue(paces.max() > 10.seconds)
     }
 
     @Test

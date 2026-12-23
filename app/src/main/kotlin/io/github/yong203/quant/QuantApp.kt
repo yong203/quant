@@ -2,12 +2,16 @@ package io.github.yong203.quant
 
 import android.app.Application
 import android.os.SystemClock
+import io.github.yong203.quant.monitor.Monitor
+import io.github.yong203.quant.monitor.StockCatalog
+import io.github.yong203.quant.monitor.Watchlist
 import io.github.yong203.quant.toss.CredentialStore
 import io.github.yong203.quant.toss.EncryptedCredentialStore
 import io.github.yong203.quant.toss.KeystoreKeys
 import io.github.yong203.quant.toss.TokenManager
 import io.github.yong203.quant.toss.TossApi
 import io.github.yong203.quant.toss.TossClient
+import io.github.yong203.quant.toss.TradeStream
 import java.io.File
 import java.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -26,6 +30,12 @@ class QuantApp : Application() {
         private set
     lateinit var toss: TossClient
         private set
+    lateinit var watchlist: Watchlist
+        private set
+    lateinit var catalog: StockCatalog
+        private set
+    lateinit var monitor: Monitor
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -43,5 +53,13 @@ class QuantApp : Application() {
             now = { SystemClock.elapsedRealtime().milliseconds },
         )
         toss = TossClient(api, tokens)
+        watchlist = Watchlist(this)
+        catalog = StockCatalog(File(filesDir, "stocks"), toss::listedStocks)
+        monitor = Monitor(
+            toss = toss,
+            stream = TradeStream("https://openapi-ws.tossinvest.com/ws/v1", http, tokens),
+            catalog = catalog,
+            watched = watchlist.stocks,
+        )
     }
 }

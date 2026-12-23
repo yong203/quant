@@ -21,9 +21,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import io.github.yong203.quant.ui.MainScreen
 import io.github.yong203.quant.ui.SettingsScreen
 import io.github.yong203.quant.ui.SettingsViewModel
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val settingsViewModel: SettingsViewModel by viewModels()
@@ -31,7 +35,12 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
-        val settings = (application as QuantApp).settings
+        val app = application as QuantApp
+        val settings = app.settings
+        // 화면에서 벗어나면 웹소켓과 주기 조회가 모두 취소되고, 돌아오면 다시 시작한다.
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) { app.monitor.run() }
+        }
         setContent {
             val keepScreenOn by settings.keepScreenOn.collectAsState()
             val view = LocalView.current
@@ -52,7 +61,13 @@ class MainActivity : ComponentActivity() {
                             modifier = modifier,
                         )
                     } else {
-                        MainScreen(onOpenSettings = { showSettings = true }, modifier = modifier)
+                        MainScreen(
+                            monitor = app.monitor,
+                            watchlist = app.watchlist,
+                            catalog = app.catalog,
+                            onOpenSettings = { showSettings = true },
+                            modifier = modifier,
+                        )
                     }
                 }
             }

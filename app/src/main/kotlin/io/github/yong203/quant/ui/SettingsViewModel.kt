@@ -56,6 +56,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     fun register() = run {
         val credentials = Credentials(clientId.trim(), clientSecret.text.trim().toString())
         app.toss.register(credentials)
+        app.monitor.restart()
         registeredClientId = credentials.clientId
         clearInput()
         editing = false
@@ -69,6 +70,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
 
     fun delete() = run {
         app.tokens.deleteCredentials()
+        app.monitor.restart()
         registeredClientId = null
         clearInput()
         editing = true

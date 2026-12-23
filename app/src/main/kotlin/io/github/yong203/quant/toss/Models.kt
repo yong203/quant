@@ -1,0 +1,127 @@
+package io.github.yong203.quant.toss
+
+import java.math.BigDecimal
+import java.time.DateTimeException
+import java.time.LocalDate
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+
+typealias Decimal = @Serializable(DecimalSerializer::class) BigDecimal
+typealias Time = @Serializable(TimeSerializer::class) OffsetDateTime
+typealias Date = @Serializable(DateSerializer::class) LocalDate
+
+enum class Country(val zone: ZoneId) {
+    KR(ZoneId.of("Asia/Seoul")),
+    US(ZoneId.of("America/New_York")),
+}
+
+@Serializable
+class Account(val accountSeq: Long)
+
+@Serializable
+class Price(val symbol: String, val timestamp: Time?, val lastPrice: Decimal)
+
+@Serializable
+class IndexPrice(val symbol: String, val timestamp: Time?, val lastPrice: Decimal)
+
+@Serializable
+class Candle(val timestamp: Time, val closePrice: Decimal)
+
+@Serializable
+class CandlePage(val candles: List<Candle>)
+
+@Serializable
+class ExchangeRate(val midRate: Decimal)
+
+@Serializable
+class ListedStock(val symbol: String, val name: String)
+
+/** 통화별 합계. 해외 종목이 없으면 [usd]가 null이다. */
+@Serializable
+class Amounts(val krw: Decimal, val usd: Decimal?)
+
+@Serializable
+class Holdings(
+    val marketValue: MarketValue,
+    val profitLoss: ProfitLoss,
+    val dailyProfitLoss: DailyProfitLoss,
+    val items: List<Item>,
+) {
+    @Serializable
+    class MarketValue(val amount: Amounts)
+
+    @Serializable
+    class ProfitLoss(val amountAfterCost: Amounts, val rateAfterCost: Decimal)
+
+    @Serializable
+    class DailyProfitLoss(val amount: Amounts, val rate: Decimal)
+
+    @Serializable
+    class Item(
+        val symbol: String,
+        val name: String,
+        val marketCountry: String,
+        val currency: String,
+        val quantity: Decimal,
+        val lastPrice: Decimal,
+        val averagePurchasePrice: Decimal,
+        val profitLoss: ItemProfitLoss,
+    ) {
+        /** 스펙에 없는 새 시장이면 null. */
+        val country: Country? get() = Country.entries.find { it.name == marketCountry }
+    }
+
+    @Serializable
+    class ItemProfitLoss(val amountAfterCost: Decimal, val rateAfterCost: Decimal)
+}
+
+@Serializable
+class SessionTime(val startTime: Time, val endTime: Time)
+
+@Serializable
+class CalendarPage<Day>(val today: Day, val previousBusinessDay: Day, val nextBusinessDay: Day) {
+    val days: List<Day> get() = listOf(previousBusinessDay, today, nextBusinessDay)
+}
+
+@Serializable
+class KrDay(val date: Date, val integrated: Sessions?) {
+    @Serializable
+    class Sessions(val preMarket: SessionTime?, val regularMarket: SessionTime?, val afterMarket: SessionTime?)
+}
+
+@Serializable
+class UsDay(
+    val date: Date,
+    val dayMarket: SessionTime?,
+    val preMarket: SessionTime?,
+    val regularMarket: SessionTime?,
+    val afterMarket: SessionTime?,
+)
+
+/** 해석하지 못한 값도 다른 응답 오류와 같이 [SerializationException]으로 알린다. */
+abstract class TextSerializer<T>(name: String, private val parse: (String) -> T) : KSerializer<T> {
+    override val descriptor = PrimitiveSerialDescriptor("quant.$name", PrimitiveKind.STRING)
+
+    override fun serialize(encoder: Encoder, value: T) = encoder.encodeString(value.toString())
+
+    override fun deserialize(decoder: Decoder): T = try {
+        parse(decoder.decodeString())
+    } catch (e: NumberFormatException) {
+        throw SerializationException("invalid value", e)
+    } catch (e: DateTimeException) {
+        throw SerializationException("invalid value", e)
+    }
+}
+
+object DecimalSerializer : TextSerializer<BigDecimal>("Decimal", ::BigDecimal)
+
+object TimeSerializer : TextSerializer<OffsetDateTime>("Time", OffsetDateTime::parse)
+
+object DateSerializer : TextSerializer<LocalDate>("Date", LocalDate::parse)
