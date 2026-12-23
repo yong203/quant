@@ -107,6 +107,7 @@ fun CardsPanel(
     live: Boolean,
     view: CardView,
     onOpen: (String) -> Unit,
+    onAdd: () -> Unit,
 ) {
     val grid = rememberLazyGridState()
     val drag = rememberCardDrag(grid)
@@ -121,7 +122,10 @@ fun CardsPanel(
                 color = MaterialTheme.colorScheme.error,
             )
         }
-        if (stocks.isEmpty()) Message("보유 종목이나 관심 종목이 여기에 보입니다. 관심 종목은 상세 화면의 왼쪽 목록에서 추가하세요.")
+        if (stocks.isEmpty()) {
+            Message("보유 종목이나 관심 종목이 여기에 보입니다.")
+            Box(Modifier.padding(horizontal = 16.dp)) { PrimaryButton("종목 추가", onAdd) }
+        }
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val height = if (view.hasGauges) {
                 cardHeight(((maxHeight - CARD_GAP * 3) / 2).coerceAtLeast(MIN_CARD_HEIGHT), view)

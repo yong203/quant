@@ -8,8 +8,13 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
@@ -98,7 +103,8 @@ class MainActivity : ComponentActivity() {
                             onSelect = settings::setSelectedStock,
                             onOpenGuide = { showGuide = true },
                             onOpenSettings = { showSettings = true },
-                            modifier = modifier,
+                            // 키보드가 떠도 카드 배치가 바뀌지 않도록, 키보드는 입력칸이 있는 곳에서만 피한다.
+                            modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout)),
                         )
                     }
                 }

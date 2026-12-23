@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -77,38 +78,46 @@ fun MainScreen(
         }
     }
 
-    Column(modifier) {
-        TopBar(monitor, connection, markets, cardsOpen, onCardsOpenChange) {
-            if (cardsOpen && blocked == null) CardViewMenu(cardView, onCardViewChange)
-            TextAction("안내", onOpenGuide)
-            TextAction("설정", onOpenSettings)
-        }
-        HorizontalDivider()
-        when (blocked) {
-            null -> Panels(
-                monitor = monitor,
-                watchlist = watchlist,
-                catalog = catalog,
-                live = connection == Connection.Live,
-                markets = markets,
-                cardsOpen = cardsOpen,
-                onOpenCard = onOpenCard,
-                cardView = cardView,
-                cardOrder = cardOrder,
-                onCardOrderChange = onCardOrderChange,
-                listOpen = listOpen,
-                onListOpenChange = onListOpenChange,
-                selected = selected,
-                onSelect = onSelect,
-            )
-            is TossException.NoCredentials -> Guide("토스 API 키를 등록하면 시세와 보유 주식을 볼 수 있습니다.") {
-                PrimaryButton("설정에서 키 등록", onOpenSettings)
+    var adding by rememberSaveable { mutableStateOf(false) }
+    Box(modifier) {
+        Column {
+            TopBar(monitor, connection, markets, cardsOpen, onCardsOpenChange) {
+                if (cardsOpen && blocked == null) {
+                    TextAction("추가", { adding = true })
+                    CardViewMenu(cardView, onCardViewChange)
+                }
+                TextAction("안내", onOpenGuide)
+                TextAction("설정", onOpenSettings)
             }
-            else -> Guide(errorMessage(blocked)) {
-                PrimaryButton("다시 시도", monitor::restart)
-                SecondaryButton("설정", onOpenSettings)
+            HorizontalDivider()
+            when (blocked) {
+                null -> Panels(
+                    monitor = monitor,
+                    watchlist = watchlist,
+                    catalog = catalog,
+                    live = connection == Connection.Live,
+                    markets = markets,
+                    cardsOpen = cardsOpen,
+                    onOpenCard = onOpenCard,
+                    onAdd = { adding = true },
+                    cardView = cardView,
+                    cardOrder = cardOrder,
+                    onCardOrderChange = onCardOrderChange,
+                    listOpen = listOpen,
+                    onListOpenChange = onListOpenChange,
+                    selected = selected,
+                    onSelect = onSelect,
+                )
+                is TossException.NoCredentials -> Guide("토스 API 키를 등록하면 시세와 보유 주식을 볼 수 있습니다.") {
+                    PrimaryButton("설정에서 키 등록", onOpenSettings)
+                }
+                else -> Guide(errorMessage(blocked)) {
+                    PrimaryButton("다시 시도", monitor::restart)
+                    SecondaryButton("설정", onOpenSettings)
+                }
             }
         }
+        if (adding && cardsOpen && blocked == null) AddStock(watchlist, catalog, onClose = { adding = false })
     }
 }
 
@@ -207,6 +216,7 @@ private fun Panels(
     markets: Map<Country, Feed<MarketStatus>>,
     cardsOpen: Boolean,
     onOpenCard: (String) -> Unit,
+    onAdd: () -> Unit,
     cardView: CardView,
     cardOrder: CardOrder,
     onCardOrderChange: (CardOrder) -> Unit,
@@ -262,11 +272,12 @@ private fun Panels(
             live = live,
             view = cardView,
             onOpen = onOpenCard,
+            onAdd = onAdd,
         )
         return
     }
 
-    Row(Modifier.fillMaxSize()) {
+    Row(Modifier.fillMaxSize().imePadding()) {
         SidePanel(
             open = listOpen,
             onOpenChange = onListOpenChange,

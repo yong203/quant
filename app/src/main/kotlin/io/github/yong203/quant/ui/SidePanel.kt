@@ -113,8 +113,9 @@ fun SidePanel(
     }
 }
 
+/** 나타나면 바로 입력할 수 있는 종목 검색 칸. */
 @Composable
-private fun SearchField(query: TextFieldState, modifier: Modifier) {
+fun SearchField(query: TextFieldState, modifier: Modifier) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     val colors = MaterialTheme.colorScheme
