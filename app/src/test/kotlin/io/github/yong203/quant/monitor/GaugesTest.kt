@@ -65,11 +65,19 @@ class GaugesTest {
     }
 
     @Test
+    fun `120일과 240일도 같은 방법으로 비교하고 모자라면 그 기간만 비운다`() {
+        val z = PERIODS.map { 2 / deviation(it) }
+        assertScores(z, gauges(history(days = 240), price = "4").price)
+        assertScores(z.dropLast(1) + null, gauges(history(days = 239), price = "4").price)
+        assertScore(position = 1.0, high = true, tail = 1 / 241.0, gauges(history(days = 240), price = "4").price.scores.last()!!)
+    }
+
+    @Test
     fun `종가가 모두 같으면 z만 비운다`() {
         val bars = (60 downTo 1).map { bar(it, "0.1", "5") }
         val scores = gauges(History(today, false, bars, null), price = "4").price.scores
-        assertEquals(listOf(1.0, 1.0, 1.0), scores.map { it!!.position })
-        assertEquals(listOf(null, null, null), scores.map { it!!.z })
+        assertEquals(listOf(1.0, 1.0, 1.0), scores.take(3).map { it!!.position })
+        assertEquals(listOf(null, null, null), scores.take(3).map { it!!.z })
     }
 
     @Test
@@ -152,7 +160,7 @@ class GaugesTest {
         assertEquals(today.minusDays(1), yesterday.asOf)
 
         val short = gauges(History(today, true, emptyList(), listOf(flow(0, "4", "-1", confirmed = true))), price = "2")
-        assertEquals(listOf(null, null, null), short.foreigner!!.scores)
+        assertEquals(PERIODS.map { null }, short.foreigner!!.scores)
         assertEquals(0.4, short.foreigner!!.netShare!!, 1e-12)
 
         val none = gauges(History(today, true, emptyList(), emptyList()), price = "2")
@@ -243,9 +251,10 @@ class GaugesTest {
         assertEquals(tail, actual.tail, 1e-12)
     }
 
-    /** z를 비교한다. null은 날짜가 모자란 기간이다. */
+    /** 짧은 기간부터 z를 비교한다. null은 날짜가 모자란 기간이고, [expected]에 없는 긴 기간도 비어야 한다. */
     private fun assertScores(expected: List<Double?>, gauge: Gauge) {
-        assertEquals(expected.size, gauge.scores.size)
+        assertEquals(PERIODS.size, gauge.scores.size)
+        gauge.scores.drop(expected.size).forEach(::assertNull)
         expected.zip(gauge.scores).forEach { (want, got) ->
             if (want == null) assertNull(got) else assertEquals(want, got!!.z!!, 1e-9)
         }

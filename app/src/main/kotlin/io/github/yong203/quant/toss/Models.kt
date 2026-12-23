@@ -58,8 +58,9 @@ class InvestorRecord(
 @Serializable
 class InvestorVolume(val buyVolume: Decimal, val netBuyVolume: Decimal)
 
+/** 최신순. [nextUntil]은 더 오래된 기록을 받을 때 그대로 넘기는 값이고 마지막 페이지면 null이다. */
 @Serializable
-class InvestorPage(val records: List<InvestorRecord>)
+class InvestorPage(val records: List<InvestorRecord>, val nextUntil: String?)
 
 @Serializable
 class ExchangeRate(val midRate: Decimal)

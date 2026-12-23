@@ -5,7 +5,7 @@ import java.time.LocalDate
 import kotlin.math.sqrt
 
 /** 비교하는 직전 거래일 수. */
-val PERIODS = listOf(20, 40, 60)
+val PERIODS = listOf(20, 40, 60, 120, 240)
 
 private const val RATE_PERIOD = 20
 
@@ -31,8 +31,19 @@ class InvestorFlow(
  * @property finished 조회할 때 [day]의 장이 모두 끝나 있었는지. 거짓이면 [day]의 거래량은 하루치가 아니다.
  * @property bars 오래된 순서.
  * @property flows 오래된 순서. 투자자별 기록이 없는 시장이면 null.
+ * @property olderBars 더 오래된 봉을 이어 받을 때 쓸 값. 필요한 만큼 받았으면 null. [olderFlows]도 같다.
  */
-class History(val day: LocalDate, val finished: Boolean, val bars: List<Bar>, val flows: List<InvestorFlow>?)
+class History(
+    val day: LocalDate,
+    val finished: Boolean,
+    val bars: List<Bar>,
+    val flows: List<InvestorFlow>?,
+    val olderBars: String? = null,
+    val olderFlows: String? = null,
+) {
+    /** 거짓이면 아직 이어 받는 중이라 긴 기간은 비어 있을 수 있다. */
+    val complete get() = olderBars == null && olderFlows == null
+}
 
 /**
  * 어떤 값이 직전 n거래일 가운데 어디쯤인지.

@@ -14,9 +14,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import io.github.yong203.quant.monitor.CardView
+import io.github.yong203.quant.monitor.DEFAULT_PERIODS
 import io.github.yong203.quant.monitor.Gauge
 import io.github.yong203.quant.monitor.Gauges
-import io.github.yong203.quant.monitor.PERIODS
 import io.github.yong203.quant.monitor.Quote
 import io.github.yong203.quant.monitor.Score
 import io.github.yong203.quant.monitor.Stock
@@ -61,9 +62,9 @@ internal object GuideExample {
         volumeRate = null,
     )
 
-    /** 기간마다 더 낮은 날 수, 더 높은 날 수, z. */
+    /** [DEFAULT_PERIODS]마다 더 낮은 날 수, 더 높은 날 수, z. */
     private fun scores(vararg counts: Triple<Int, Int, Double>): List<Score> =
-        PERIODS.zip(counts) { period, (lower, higher, z) -> rankScore(lower, higher, period, z) }
+        DEFAULT_PERIODS.zip(counts) { period, (lower, higher, z) -> rankScore(lower, higher, period, z) }
 }
 
 /** 카드와 상세 화면의 수치를 설명하는 안내서. */
@@ -89,6 +90,7 @@ fun GuideScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 live = true,
                 gauges = example.gauges,
                 fresh = true,
+                view = CardView(),
                 status = {},
                 modifier = Modifier.width(CARD_WIDTH).height(CARD_HEIGHT),
             )
@@ -109,6 +111,7 @@ fun GuideScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             Term("작은 숫자", "z라고 합니다. 평균에서 얼마나 크게 벗어났는지이며 5번에서 설명합니다.")
             Term("20·40·60일", "비교하는 거래일 수입니다. 장이 열린 날만 세므로 약 한 달, 두 달, 석 달입니다. 비교하는 날에 오늘은 넣지 않습니다.")
             Term("기간마다 다름", "같은 가격도 20일로는 ${price[0]}, 60일로는 ${price[2]}입니다. 한 달 사이에는 중간이지만 석 달 사이에는 낮다는 뜻입니다.")
+            Term("고르기", "카드 화면 위쪽의 “표시”에서 보일 기간과 항목을 고릅니다. 120일(약 반년)과 240일(약 1년)도 있으며 처음에는 꺼져 있습니다.")
         }
         Section("2. 가격") {
             Term("비교 대상", "지금 가격을 지난 거래일들의 종가와 비교합니다. 체결될 때마다 바늘이 움직입니다.")
@@ -136,7 +139,7 @@ fun GuideScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             Term("z", "평소의 들쭉날쭉한 정도에 비해 평균에서 몇 배 벗어났는지입니다. 0이면 평균과 같고, +면 평균보다 높고, -면 낮습니다.")
             Term("z의 범위", "정해진 끝은 없습니다. 대부분 -3과 +3 사이에 있고, 그보다 크면 드문 일입니다.")
             Term("함께 보기", "예를 들어 똑같이 상위 2%라도 z가 +2.0이면 조금, +10.0이면 훨씬 크게 튄 것입니다.")
-            Term("가장 높을 때", "20일은 21개 가운데 1등이어도 상위 5%까지만 나옵니다. 40일과 60일은 상위 2%까지 나옵니다.")
+            Term("가장 높을 때", "20일은 21개 가운데 1등이어도 상위 5%까지만 나옵니다. 40일과 60일은 2%, 120일은 1%, 240일은 1% 미만까지 나옵니다.")
         }
         Section("6. 표시") {
             Term("잠정", "장중에 임시로 집계한 값입니다. 그날 저녁에 확정되면서 달라질 수 있습니다.")

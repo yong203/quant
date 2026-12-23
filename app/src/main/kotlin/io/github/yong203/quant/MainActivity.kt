@@ -43,6 +43,7 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             val cardsOpen by settings.cardsOpen.collectAsState()
+            val cardView by settings.cardView.collectAsState()
             val listOpen by settings.listOpen.collectAsState()
             val selectedStock by settings.selectedStock.collectAsState()
             val keepScreenOn by settings.keepScreenOn.collectAsState()
@@ -86,6 +87,8 @@ class MainActivity : ComponentActivity() {
                                 settings.setCardsOpen(false)
                                 openedFromCard = true
                             },
+                            cardView = cardView,
+                            onCardViewChange = settings::setCardView,
                             listOpen = listOpen,
                             onListOpenChange = settings::setListOpen,
                             selected = selectedStock,

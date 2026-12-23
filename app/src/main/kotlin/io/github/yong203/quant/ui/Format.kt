@@ -34,7 +34,11 @@ fun formatNetShare(value: Double): String = signedTenths(BigDecimal(value).moveP
 private fun signedTenths(value: BigDecimal): String =
     signed(value.setScale(1, RoundingMode.HALF_UP)) { format("0.0", it) }
 
-fun formatRank(score: Score): String = (if (score.high) "상위 " else "하위 ") + formatShare(BigDecimal(score.tail))
+/** 반올림해 0%가 되면 "1% 미만"으로 쓴다. */
+fun formatRank(score: Score): String {
+    val share = if (score.tail < 0.005) "1% 미만" else formatShare(BigDecimal(score.tail))
+    return (if (score.high) "상위 " else "하위 ") + share
+}
 
 fun formatPoint(value: BigDecimal): String = format("#,##0.00", value)
 

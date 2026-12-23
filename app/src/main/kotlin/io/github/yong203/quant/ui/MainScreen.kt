@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import io.github.yong203.quant.monitor.CardView
 import io.github.yong203.quant.monitor.ChartInterval
 import io.github.yong203.quant.monitor.ChartTarget
 import io.github.yong203.quant.monitor.Connection
@@ -50,6 +51,8 @@ fun MainScreen(
     cardsOpen: Boolean,
     onCardsOpenChange: (Boolean) -> Unit,
     onOpenCard: (String) -> Unit,
+    cardView: CardView,
+    onCardViewChange: (CardView) -> Unit,
     listOpen: Boolean,
     onListOpenChange: (Boolean) -> Unit,
     selected: String?,
@@ -62,7 +65,11 @@ fun MainScreen(
     val blocked = (connection as? Connection.Blocked)?.error
 
     Column(modifier) {
-        TopBar(monitor, connection, cardsOpen, onCardsOpenChange, onOpenGuide, onOpenSettings)
+        TopBar(monitor, connection, cardsOpen, onCardsOpenChange) {
+            if (cardsOpen && blocked == null) CardViewMenu(cardView, onCardViewChange)
+            TextAction("안내", onOpenGuide)
+            TextAction("설정", onOpenSettings)
+        }
         HorizontalDivider()
         when (blocked) {
             null -> Panels(
@@ -72,6 +79,7 @@ fun MainScreen(
                 live = connection == Connection.Live,
                 cardsOpen = cardsOpen,
                 onOpenCard = onOpenCard,
+                cardView = cardView,
                 listOpen = listOpen,
                 onListOpenChange = onListOpenChange,
                 selected = selected,
@@ -106,8 +114,7 @@ private fun TopBar(
     connection: Connection,
     cardsOpen: Boolean,
     onCardsOpenChange: (Boolean) -> Unit,
-    onOpenGuide: () -> Unit,
-    onOpenSettings: () -> Unit,
+    actions: @Composable () -> Unit,
 ) {
     val indices by monitor.indices.collectAsState()
     val usdKrw by monitor.usdKrw.collectAsState()
@@ -142,10 +149,7 @@ private fun TopBar(
         }
         Spacer(Modifier.weight(1f))
         ConnectionLabel(connection)
-        Row {
-            TextAction("안내", onOpenGuide)
-            TextAction("설정", onOpenSettings)
-        }
+        Row { actions() }
     }
 }
 
@@ -185,6 +189,7 @@ private fun Panels(
     live: Boolean,
     cardsOpen: Boolean,
     onOpenCard: (String) -> Unit,
+    cardView: CardView,
     listOpen: Boolean,
     onListOpenChange: (Boolean) -> Unit,
     selected: String?,
@@ -219,7 +224,7 @@ private fun Panels(
                 value = monitor.tradingDays()
             }
         }
-        CardsPanel(stocks, holdings, quotes, histories, today, live, onOpenCard)
+        CardsPanel(stocks, holdings, quotes, histories, today, live, cardView, onOpenCard)
         return
     }
 

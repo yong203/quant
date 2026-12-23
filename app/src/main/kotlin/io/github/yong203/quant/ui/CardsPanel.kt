@@ -31,11 +31,15 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.yong203.quant.monitor.CardView
+import io.github.yong203.quant.monitor.DEFAULT_PERIODS
 import io.github.yong203.quant.monitor.Feed
 import io.github.yong203.quant.monitor.Gauge
 import io.github.yong203.quant.monitor.Gauges
 import io.github.yong203.quant.monitor.History
+import io.github.yong203.quant.monitor.Measure
 import io.github.yong203.quant.monitor.PERIODS
 import io.github.yong203.quant.monitor.Quote
 import io.github.yong203.quant.monitor.Stock
@@ -56,6 +60,7 @@ private val MIN_CARD_HEIGHT = 280.dp
 private val PERIOD_WIDTH = 32.dp
 
 /** 한글이 섞이면 줄이 높아지므로, 카드와 열마다 계기판의 위치가 같도록 고정한다. */
+private val CARD_PADDING = 4.dp
 private val SUMMARY_HEIGHT = 62.dp
 private val TITLE_HEIGHT = 18.dp
 private val NET_SHARE_HEIGHT = 16.dp
@@ -63,6 +68,17 @@ private val NET_SHARE_HEIGHT = 16.dp
 private const val ZONE_GAP_DEGREES = 1.5f
 private val ARC_WIDTH = 9.dp
 private val NEEDLE_WIDTH = 2.dp
+
+private val INVESTORS = setOf(Measure.FOREIGNER, Measure.INSTITUTION)
+private val CardView.showsInvestors get() = measures.any { it in INVESTORS }
+
+/** 처음 구성의 높이 [full]에서 기간의 수와 순매수 비율의 유무만큼 높이거나 낮춘다. 계기판 하나의 높이는 그대로다. */
+private fun cardHeight(full: Dp, view: CardView): Dp {
+    val header = CARD_PADDING * 2 + SUMMARY_HEIGHT + TITLE_HEIGHT + NET_SHARE_HEIGHT
+    val period = (full - header) / DEFAULT_PERIODS.size
+    val unused = if (view.showsInvestors) 0.dp else NET_SHARE_HEIGHT
+    return full + period * (view.periods.size - DEFAULT_PERIODS.size) - unused
+}
 
 /** 보유·관심 종목을 한눈에 보는 카드 격자. */
 @Composable
@@ -73,6 +89,7 @@ fun CardsPanel(
     histories: Map<String, Feed<History>>,
     today: Map<Country, LocalDate?>,
     live: Boolean,
+    view: CardView,
     onOpen: (String) -> Unit,
 ) {
     Column(Modifier.fillMaxSize()) {
@@ -85,7 +102,7 @@ fun CardsPanel(
         }
         if (stocks.isEmpty()) Message("보유 종목이나 관심 종목이 여기에 보입니다. 관심 종목은 상세 화면의 왼쪽 목록에서 추가하세요.")
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            val height = ((maxHeight - GAP * 3) / 2).coerceAtLeast(MIN_CARD_HEIGHT)
+            val height = cardHeight(((maxHeight - GAP * 3) / 2).coerceAtLeast(MIN_CARD_HEIGHT), view)
             LazyVerticalGrid(
                 columns = GridCells.Fixed(COLUMNS),
                 contentPadding = PaddingValues(GAP),
@@ -101,6 +118,7 @@ fun CardsPanel(
                         live = live,
                         history = histories[stock.symbol] ?: Feed(),
                         today = today[stock.country],
+                        view = view,
                         onClick = { onOpen(stock.symbol) },
                         modifier = Modifier.height(height),
                     )
@@ -119,6 +137,7 @@ private fun StockCard(
     live: Boolean,
     history: Feed<History>,
     today: LocalDate?,
+    view: CardView,
     onClick: () -> Unit,
     modifier: Modifier,
 ) {
@@ -133,11 +152,13 @@ private fun StockCard(
         live = live,
         gauges = gauges,
         fresh = history.fresh,
+        view = view,
         status = {
             when {
                 history.error != null -> SmallText("지표를 받지 못함", MaterialTheme.colorScheme.error)
                 history.value == null -> Label("지표를 불러오는 중…")
-                else -> Label(
+                !history.value.complete && view.periods.last() > DEFAULT_PERIODS.last() -> Label("긴 기간을 불러오는 중…")
+                Measure.VOLUME in view.measures -> Label(
                     gauges.volumeRate?.let { "오늘 거래량 20일 평균의 ${formatShare(it)}" }.orEmpty(),
                     Modifier.dimmedUnless(history.fresh),
                 )
@@ -162,6 +183,7 @@ fun CardContent(
     live: Boolean,
     gauges: Gauges,
     fresh: Boolean,
+    view: CardView,
     status: @Composable () -> Unit,
     modifier: Modifier,
 ) {
@@ -169,7 +191,7 @@ fun CardContent(
     Column(
         modifier
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.small)
-            .padding(12.dp, 4.dp),
+            .padding(12.dp, CARD_PADDING),
     ) {
         Column(Modifier.height(SUMMARY_HEIGHT)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -192,15 +214,27 @@ fun CardContent(
             }
         }
         Row(Modifier.fillMaxWidth().weight(1f)) {
-            GaugeColumn("", "", Modifier.width(PERIOD_WIDTH)) { index ->
-                Label("${PERIODS[index]}일", Modifier.align(Alignment.Start).padding(bottom = 18.dp))
+            // 투자자별 기록이 없는 미국 종목은 그 열을 만들지 않는다.
+            val columns = view.measures.mapNotNull { measure -> gauges[measure]?.let { measure to it } }
+            if (columns.isEmpty()) {
+                Label("미국 종목은 외국인·기관 데이터가 없습니다.")
+                return@Row
             }
-            MeasureColumn("가격", gauges.price, priceFresh && fresh)
-            MeasureColumn("거래량", gauges.volume, fresh)
-            gauges.foreigner?.let { MeasureColumn("외국인", it, fresh, netShare(it)) }
-            gauges.institution?.let { MeasureColumn("기관", it, fresh, netShare(it)) }
+            GaugeColumn("", "", view, Modifier.width(PERIOD_WIDTH)) { period ->
+                Label("${period}일", Modifier.align(Alignment.Start).padding(bottom = 18.dp))
+            }
+            for ((measure, gauge) in columns) {
+                MeasureColumn(measure, gauge, if (measure == Measure.PRICE) priceFresh && fresh else fresh, view)
+            }
         }
     }
+}
+
+private operator fun Gauges.get(measure: Measure): Gauge? = when (measure) {
+    Measure.PRICE -> price
+    Measure.VOLUME -> volume
+    Measure.FOREIGNER -> foreigner
+    Measure.INSTITUTION -> institution
 }
 
 @Composable
@@ -214,38 +248,38 @@ private fun Profit(item: Holdings.Item, country: Country, modifier: Modifier) {
 }
 
 @Composable
-private fun RowScope.MeasureColumn(title: String, gauge: Gauge, fresh: Boolean, netShare: String = "") {
+private fun RowScope.MeasureColumn(measure: Measure, gauge: Gauge, fresh: Boolean, view: CardView) {
     val note = when {
         gauge.provisional -> " 잠정"
         else -> gauge.asOf?.let { " ${it.monthValue}/${it.dayOfMonth}" }.orEmpty()
     }
-    GaugeColumn(title + note, netShare, Modifier.weight(1f).dimmedUnless(fresh)) { index ->
-        val score = gauge.scores[index]
+    val netShare = if (measure in INVESTORS) gauge.netShare?.let(::formatNetShare) ?: "–" else ""
+    GaugeColumn(measure.title + note, netShare, view, Modifier.weight(1f).dimmedUnless(fresh)) { period ->
+        val score = gauge.scores[PERIODS.indexOf(period)]
         Dial(score?.position, Modifier.fillMaxWidth().weight(1f).padding(horizontal = 4.dp))
         Text(score?.let(::formatRank) ?: "–", maxLines = 1)
         Label(score?.z?.let(::formatZ) ?: "–")
     }
 }
 
-private fun netShare(gauge: Gauge) = gauge.netShare?.let(::formatNetShare) ?: "–"
-
-/** 머리글 아래에 기간마다 한 칸씩 둔다. 순매수 비율이 없는 열도 자리를 비워 계기판의 줄을 맞춘다. */
+/** 머리글 아래에 기간마다 한 칸씩 둔다. 순매수 비율이 있는 열이 하나라도 있으면 다른 열도 자리를 비워 줄을 맞춘다. */
 @Composable
 private fun GaugeColumn(
     title: String,
     netShare: String,
+    view: CardView,
     modifier: Modifier,
     cell: @Composable ColumnScope.(Int) -> Unit,
 ) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Label(title, Modifier.height(TITLE_HEIGHT))
-        Label(netShare, Modifier.height(NET_SHARE_HEIGHT))
-        for (index in PERIODS.indices) {
+        if (view.showsInvestors) Label(netShare, Modifier.height(NET_SHARE_HEIGHT))
+        for (period in view.periods) {
             Column(
                 Modifier.fillMaxWidth().weight(1f).padding(top = 1.dp),
                 verticalArrangement = Arrangement.Bottom,
                 horizontalAlignment = Alignment.CenterHorizontally,
-            ) { cell(index) }
+            ) { cell(period) }
         }
     }
 }

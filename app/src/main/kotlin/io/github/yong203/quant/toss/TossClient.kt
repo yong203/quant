@@ -37,15 +37,18 @@ class TossClient(private val api: TossApi, private val tokens: TokenManager) {
         ),
     )
 
-    /** 국내 종목만. 최신순이고 [count]는 100개까지. */
-    suspend fun investorTrading(symbol: String, count: Int): List<InvestorRecord> = get(
+    /** 국내 종목만. [count]는 [MAX_INVESTOR_RECORDS]개까지. [until]은 이전 응답의 `nextUntil`. */
+    suspend fun investorTrading(symbol: String, count: Int, until: String? = null): InvestorPage = get(
         ApiRequest(
             "api/v1/stocks/$symbol/investor-trading",
             RateGroup.STOCK_TRADING_TREND,
             InvestorPage.serializer(),
-            mapOf("count" to "$count"),
+            buildMap {
+                put("count", "$count")
+                until?.let { put("until", it) }
+            },
         ),
-    ).records
+    )
 
     suspend fun indexPrices(symbols: List<String>): List<IndexPrice> = get(
         ApiRequest(
@@ -108,6 +111,7 @@ class TossClient(private val api: TossApi, private val tokens: TokenManager) {
     companion object {
         const val MAX_SYMBOLS = 200
         const val MAX_CANDLES = 200
+        const val MAX_INVESTOR_RECORDS = 100
         private val ACCOUNTS =
             ApiRequest("api/v1/accounts", RateGroup.ACCOUNT, ListSerializer(Account.serializer()))
     }

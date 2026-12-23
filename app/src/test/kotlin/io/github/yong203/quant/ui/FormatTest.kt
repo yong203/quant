@@ -27,6 +27,9 @@ class FormatTest {
         assertEquals("-12.5%", formatNetShare(-0.125))
         assertEquals("0.0%", formatNetShare(-0.0004))
         assertEquals("상위 5%", formatRank(Score(position = 1.0, high = true, tail = 1 / 21.0, z = null)))
+        assertEquals("상위 1%", formatRank(Score(position = 1.0, high = true, tail = 1 / 121.0, z = null)))
+        assertEquals("상위 1% 미만", formatRank(Score(position = 1.0, high = true, tail = 1 / 241.0, z = null)))
+        assertEquals("하위 1% 미만", formatRank(Score(position = 0.0, high = false, tail = 1 / 241.0, z = null)))
         assertEquals("하위 50%", formatRank(Score(position = 0.49, high = false, tail = 0.5, z = null)))
         assertEquals("43%", formatShare(BigDecimal("0.4321")))
     }
