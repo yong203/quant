@@ -1,9 +1,11 @@
 package io.github.yong203.quant.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -18,9 +20,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -29,16 +33,20 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import io.github.yong203.quant.monitor.CardOrder
 import io.github.yong203.quant.monitor.CardView
 import io.github.yong203.quant.monitor.DEFAULT_PERIODS
 import io.github.yong203.quant.monitor.Feed
 import io.github.yong203.quant.monitor.Gauge
 import io.github.yong203.quant.monitor.Gauges
 import io.github.yong203.quant.monitor.History
+import io.github.yong203.quant.monitor.MarketStatus
 import io.github.yong203.quant.monitor.Measure
 import io.github.yong203.quant.monitor.PERIODS
 import io.github.yong203.quant.monitor.Quote
@@ -53,7 +61,7 @@ import kotlin.math.min
 import kotlin.math.sin
 
 private const val COLUMNS = 3
-private val GAP = 4.dp
+val CARD_GAP = 4.dp
 
 /** 이보다 낮으면 계기판을 읽기 어려워 두 줄을 맞추지 않고 스크롤한다. */
 private val MIN_CARD_HEIGHT = 280.dp
@@ -84,14 +92,21 @@ private fun cardHeight(full: Dp, view: CardView): Dp {
 @Composable
 fun CardsPanel(
     stocks: List<Stock>,
+    order: CardOrder,
+    onOrderChange: (CardOrder) -> Unit,
     holdings: Feed<Holdings>,
     quotes: Map<String, Quote>,
     histories: Map<String, Feed<History>>,
+    markets: Map<Country, Feed<MarketStatus>>,
     today: Map<Country, LocalDate?>,
     live: Boolean,
     view: CardView,
     onOpen: (String) -> Unit,
 ) {
+    val grid = rememberLazyGridState()
+    val drag = rememberCardDrag(grid)
+    val shown = drag.arrange(stocks, order, onOrderChange)
+    LaunchedEffect(order) { drag.onSaved() }
     Column(Modifier.fillMaxSize()) {
         holdings.error?.let {
             Text(
@@ -102,14 +117,17 @@ fun CardsPanel(
         }
         if (stocks.isEmpty()) Message("보유 종목이나 관심 종목이 여기에 보입니다. 관심 종목은 상세 화면의 왼쪽 목록에서 추가하세요.")
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            val height = cardHeight(((maxHeight - GAP * 3) / 2).coerceAtLeast(MIN_CARD_HEIGHT), view)
+            val height = cardHeight(((maxHeight - CARD_GAP * 3) / 2).coerceAtLeast(MIN_CARD_HEIGHT), view)
             LazyVerticalGrid(
                 columns = GridCells.Fixed(COLUMNS),
-                contentPadding = PaddingValues(GAP),
-                horizontalArrangement = Arrangement.spacedBy(GAP),
-                verticalArrangement = Arrangement.spacedBy(GAP),
+                modifier = Modifier.fillMaxSize().cardDrag(drag),
+                state = grid,
+                contentPadding = PaddingValues(CARD_GAP),
+                horizontalArrangement = Arrangement.spacedBy(CARD_GAP),
+                verticalArrangement = Arrangement.spacedBy(CARD_GAP),
             ) {
-                items(stocks, key = { it.symbol }) { stock ->
+                items(shown, key = { it.symbol }) { stock ->
+                    val lifted = drag.isLifted(stock.symbol)
                     StockCard(
                         stock = stock,
                         item = holdings.value?.items?.find { it.symbol == stock.symbol },
@@ -117,10 +135,23 @@ fun CardsPanel(
                         quote = quotes[stock.symbol],
                         live = live,
                         history = histories[stock.symbol] ?: Feed(),
+                        market = markets[stock.country] ?: Feed(),
                         today = today[stock.country],
                         view = view,
                         onClick = { onOpen(stock.symbol) },
-                        modifier = Modifier.height(height),
+                        modifier = if (lifted) {
+                            Modifier
+                                .zIndex(1f)
+                                .graphicsLayer {
+                                    val offset = drag.offset(stock.symbol)
+                                    translationX = offset.x
+                                    translationY = offset.y
+                                }
+                                .background(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.shapes.small)
+                                .border(1.dp, MaterialTheme.colorScheme.outline, MaterialTheme.shapes.small)
+                        } else {
+                            Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)
+                        }.height(height),
                     )
                 }
             }
@@ -136,6 +167,7 @@ private fun StockCard(
     quote: Quote?,
     live: Boolean,
     history: Feed<History>,
+    market: Feed<MarketStatus>,
     today: LocalDate?,
     view: CardView,
     onClick: () -> Unit,
@@ -150,6 +182,7 @@ private fun StockCard(
         itemFresh = itemFresh,
         quote = quote,
         live = live,
+        market = market,
         gauges = gauges,
         fresh = history.fresh,
         view = view,
@@ -181,6 +214,7 @@ fun CardContent(
     itemFresh: Boolean,
     quote: Quote?,
     live: Boolean,
+    market: Feed<MarketStatus>,
     gauges: Gauges,
     fresh: Boolean,
     view: CardView,
@@ -205,6 +239,7 @@ fun CardContent(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Label(stock.symbol)
+                Box(Modifier.dimmedUnless(market.fresh)) { MarketLabel(market.value, MaterialTheme.typography.labelMedium) }
                 if (quote?.realtime == false) NotRealtime()
                 RateText(quote?.changeRate, Modifier.weight(1f).dimmedUnless(priceFresh), TextAlign.End)
             }
@@ -256,8 +291,8 @@ private fun RowScope.MeasureColumn(measure: Measure, gauge: Gauge, fresh: Boolea
     val netShare = if (measure in INVESTORS) gauge.netShare?.let(::formatNetShare) ?: "–" else ""
     GaugeColumn(measure.title + note, netShare, view, Modifier.weight(1f).dimmedUnless(fresh)) { period ->
         val score = gauge.scores[PERIODS.indexOf(period)]
-        Dial(score?.position, Modifier.fillMaxWidth().weight(1f).padding(horizontal = 4.dp))
-        Text(score?.let(::formatRank) ?: "–", maxLines = 1)
+        Dial(score?.position, score?.let { gaugeZone(it.level) }, Modifier.fillMaxWidth().weight(1f).padding(horizontal = 4.dp))
+        Text("${score?.level ?: "–"}", style = GAUGE_LEVEL)
         Label(score?.z?.let(::formatZ) ?: "–")
     }
 }
@@ -284,11 +319,10 @@ private fun GaugeColumn(
     }
 }
 
-/** 반원 계기판. [position]이 속한 구간만 밝게 하고, null이면 바늘을 그리지 않는다. */
+/** 반원 계기판. [current] 구간만 밝게 하고, [position]이 null이면 바늘을 그리지 않는다. */
 @Composable
-fun Dial(position: Double?, modifier: Modifier) {
+fun Dial(position: Double?, current: GaugeZone?, modifier: Modifier) {
     val needle = MaterialTheme.colorScheme.onSurface
-    val current = position?.let(::gaugeZone)
     Canvas(modifier) {
         val stroke = ARC_WIDTH.toPx()
         val hub = NEEDLE_WIDTH.toPx() * 1.5f
@@ -298,8 +332,8 @@ fun Dial(position: Double?, modifier: Modifier) {
         for (zone in GAUGE_ZONES) {
             drawArc(
                 color = if (zone == current) zone.color else zone.color.copy(alpha = UNLIT_ZONE_ALPHA),
-                startAngle = angle(zone.from) + ZONE_GAP_DEGREES / 2,
-                sweepAngle = angle(zone.to) - angle(zone.from) - ZONE_GAP_DEGREES,
+                startAngle = angle(zone.from / 100.0) + ZONE_GAP_DEGREES / 2,
+                sweepAngle = angle(zone.to / 100.0) - angle(zone.from / 100.0) - ZONE_GAP_DEGREES,
                 useCenter = false,
                 topLeft = center - Offset(radius, radius),
                 size = Size(radius * 2, radius * 2),

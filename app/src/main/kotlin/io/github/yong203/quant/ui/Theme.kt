@@ -25,30 +25,30 @@ private val TEXT_DIM = Color(0xFFABAFB4)
 private val RISE = Color(0xFFEB6A66)
 private val FALL = Color(0xFF6A9FE8)
 
-/** 실시간으로 연결된 상태. */
+/** 실시간으로 연결된 상태와 거래되는 시간. */
 val LIVE = Color(0xFF63B27F)
 
 /** 끊김과 오류. 상승의 빨강과 헷갈리지 않게 노랑으로 한다. */
 private val WARNING = Color(0xFFD9A84E)
 
-/** 직전 거래일 가운데 [from]부터 [to]까지의 계기판 구간. 0이 최저, 1이 최고다. */
-class GaugeZone(val from: Double, val to: Double, val color: Color)
+/** 계기판의 0~100 가운데 [from]부터 [to]까지의 구간. */
+class GaugeZone(val from: Int, val to: Int, val color: Color)
 
 /** 평소와 비슷하면 무채색, 높으면 빨강, 낮으면 파랑이고 바깥일수록 진하다. */
 val GAUGE_ZONES = listOf(
-    GaugeZone(0.0, 0.05, Color(0xFF3D8BFF)),
-    GaugeZone(0.05, 0.2, Color(0xFF4F7FC0)),
-    GaugeZone(0.2, 0.8, Color(0xFF4C4F54)),
-    GaugeZone(0.8, 0.95, Color(0xFFBF5E5A)),
-    GaugeZone(0.95, 1.0, Color(0xFFFF4B44)),
+    GaugeZone(0, 5, Color(0xFF3D8BFF)),
+    GaugeZone(5, 20, Color(0xFF4F7FC0)),
+    GaugeZone(20, 80, Color(0xFF4C4F54)),
+    GaugeZone(80, 95, Color(0xFFBF5E5A)),
+    GaugeZone(95, 100, Color(0xFFFF4B44)),
 )
 
 /** 바늘이 가리키지 않는 구간의 진하기. */
 const val UNLIT_ZONE_ALPHA = 0.3f
 
-/** [position]이 속한 구간. 경계의 값은 가운데에 가까운 구간에 속한다. */
-fun gaugeZone(position: Double): GaugeZone =
-    if (position <= 0.5) GAUGE_ZONES.first { position < it.to } else GAUGE_ZONES.last { position > it.from }
+/** 화면에 보이는 숫자 [level]이 속한 구간. 경계의 값은 가운데에 가까운 구간에 속한다. */
+fun gaugeZone(level: Int): GaugeZone =
+    if (level <= 50) GAUGE_ZONES.first { level < it.to } else GAUGE_ZONES.last { level > it.from }
 
 private const val STALE_ALPHA = 0.6f
 
@@ -91,6 +91,9 @@ private val PRICE_SUB = style(20, 28, FontWeight.Medium)
 private val TITLE = style(16, 22, FontWeight.Medium)
 private val BODY = style(14, 20)
 private val LABEL = style(12, 16)
+
+/** 계기판 아래의 숫자. */
+val GAUGE_LEVEL = style(16, 20, FontWeight.Medium)
 
 /** 화면은 headlineLarge, headlineSmall, titleMedium, bodyMedium, labelMedium만 쓰고, 나머지는 Material 부품이 쓴다. */
 private val TYPOGRAPHY = Typography(

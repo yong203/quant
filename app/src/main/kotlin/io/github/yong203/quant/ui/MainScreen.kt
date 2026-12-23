@@ -29,10 +29,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import io.github.yong203.quant.monitor.CardOrder
 import io.github.yong203.quant.monitor.CardView
 import io.github.yong203.quant.monitor.ChartInterval
 import io.github.yong203.quant.monitor.ChartTarget
 import io.github.yong203.quant.monitor.Connection
+import io.github.yong203.quant.monitor.Feed
+import io.github.yong203.quant.monitor.MarketStatus
 import io.github.yong203.quant.monitor.Monitor
 import io.github.yong203.quant.monitor.Stock
 import io.github.yong203.quant.monitor.StockCatalog
@@ -53,6 +56,8 @@ fun MainScreen(
     onOpenCard: (String) -> Unit,
     cardView: CardView,
     onCardViewChange: (CardView) -> Unit,
+    cardOrder: CardOrder,
+    onCardOrderChange: (CardOrder) -> Unit,
     listOpen: Boolean,
     onListOpenChange: (Boolean) -> Unit,
     selected: String?,
@@ -64,8 +69,16 @@ fun MainScreen(
     val connection by monitor.connection.collectAsState()
     val blocked = (connection as? Connection.Blocked)?.error
 
+    // 달력을 새로 받지 않아도 시각이 지나면 장 상태가 바뀐다.
+    val markets by produceState(monitor.marketStatuses()) {
+        while (true) {
+            delay(1.seconds)
+            value = monitor.marketStatuses()
+        }
+    }
+
     Column(modifier) {
-        TopBar(monitor, connection, cardsOpen, onCardsOpenChange) {
+        TopBar(monitor, connection, markets, cardsOpen, onCardsOpenChange) {
             if (cardsOpen && blocked == null) CardViewMenu(cardView, onCardViewChange)
             TextAction("안내", onOpenGuide)
             TextAction("설정", onOpenSettings)
@@ -77,9 +90,12 @@ fun MainScreen(
                 watchlist = watchlist,
                 catalog = catalog,
                 live = connection == Connection.Live,
+                markets = markets,
                 cardsOpen = cardsOpen,
                 onOpenCard = onOpenCard,
                 cardView = cardView,
+                cardOrder = cardOrder,
+                onCardOrderChange = onCardOrderChange,
                 listOpen = listOpen,
                 onListOpenChange = onListOpenChange,
                 selected = selected,
@@ -112,20 +128,13 @@ private fun Guide(text: String, actions: @Composable () -> Unit) {
 private fun TopBar(
     monitor: Monitor,
     connection: Connection,
+    markets: Map<Country, Feed<MarketStatus>>,
     cardsOpen: Boolean,
     onCardsOpenChange: (Boolean) -> Unit,
     actions: @Composable () -> Unit,
 ) {
     val indices by monitor.indices.collectAsState()
     val usdKrw by monitor.usdKrw.collectAsState()
-    val calendars by monitor.calendars.collectAsState()
-    val now by produceState(Instant.now()) {
-        while (true) {
-            delay(1.seconds)
-            value = Instant.now()
-        }
-    }
-
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(20.dp),
@@ -142,10 +151,13 @@ private fun TopBar(
         }
         usdKrw.value?.let { BarItem("원/달러", formatPoint(it), usdKrw.fresh) }
         for ((country, name) in listOf(Country.KR to "국내", Country.US to "미국")) {
-            val calendar = calendars.getValue(country)
+            val market = markets.getValue(country)
             // 멈춘 동안에는 달력도 조회하지 않으므로 확인 중이라고 하지 않는다.
-            val status = calendar.value?.status(now) ?: if (connection is Connection.Blocked) continue else "확인 중"
-            BarItem(name, status, calendar.fresh)
+            if (market.value == null && connection is Connection.Blocked) continue
+            Row(Modifier.dimmedUnless(market.fresh), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(name, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                MarketLabel(market.value, MaterialTheme.typography.bodyMedium)
+            }
         }
         Spacer(Modifier.weight(1f))
         ConnectionLabel(connection)
@@ -179,6 +191,11 @@ private fun ConnectionLabel(connection: Connection) {
     }
 }
 
+private fun Monitor.marketStatuses(): Map<Country, Feed<MarketStatus>> {
+    val now = Instant.now()
+    return calendars.value.mapValues { (_, calendar) -> Feed(calendar.value?.status(now), calendar.fresh) }
+}
+
 private fun Monitor.tradingDays() = Country.entries.associateWith { today(it)?.date }
 
 @Composable
@@ -187,9 +204,12 @@ private fun Panels(
     watchlist: Watchlist,
     catalog: StockCatalog,
     live: Boolean,
+    markets: Map<Country, Feed<MarketStatus>>,
     cardsOpen: Boolean,
     onOpenCard: (String) -> Unit,
     cardView: CardView,
+    cardOrder: CardOrder,
+    onCardOrderChange: (CardOrder) -> Unit,
     listOpen: Boolean,
     onListOpenChange: (Boolean) -> Unit,
     selected: String?,
@@ -224,7 +244,24 @@ private fun Panels(
                 value = monitor.tradingDays()
             }
         }
-        CardsPanel(stocks, holdings, quotes, histories, today, live, cardView, onOpenCard)
+        // 보유 종목을 받기 전의 목록으로 자리를 기억하면 보유 종목이 늘 뒤로 밀린다.
+        LaunchedEffect(stocks, holdings.value != null, cardOrder) {
+            val seen = cardOrder.remember(stocks)
+            if (holdings.value != null && seen != cardOrder) onCardOrderChange(seen)
+        }
+        CardsPanel(
+            stocks = stocks,
+            order = cardOrder,
+            onOrderChange = onCardOrderChange,
+            holdings = holdings,
+            quotes = quotes,
+            histories = histories,
+            markets = markets,
+            today = today,
+            live = live,
+            view = cardView,
+            onOpen = onOpenCard,
+        )
         return
     }
 

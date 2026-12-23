@@ -23,27 +23,36 @@ class GaugesTest {
     }
 
     @Test
-    fun `직전 거래일과 직접 비교해 순위를 센다`() {
+    fun `직전 거래일과 직접 비교한 위치를 0에서 100으로 나타낸다`() {
         val previous = (1..20).map { it.toDouble() }
-        assertScore(position = 1.0, high = true, tail = 1 / 21.0, score(21.0, previous)) // 최고
-        assertScore(position = 0.0, high = false, tail = 1 / 21.0, score(0.0, previous)) // 최저
-        assertScore(position = 0.9, high = true, tail = 3 / 21.0, score(18.5, previous))
-        assertScore(position = 0.1, high = false, tail = 3 / 21.0, score(2.5, previous))
-        assertScore(position = 0.5, high = true, tail = 0.5, score(10.5, previous)) // 11/21은 50%를 넘는다.
+        assertScore(position = 1.0, level = 100, score(21.0, previous))
+        assertScore(position = 0.0, level = 0, score(0.0, previous))
+        assertScore(position = 0.9, level = 90, score(18.5, previous))
+        assertScore(position = 0.5, level = 50, score(10.5, previous))
     }
 
     @Test
-    fun `같은 날은 절반으로 세고 순위에서는 더 높거나 낮은 날만 센다`() {
+    fun `같은 날은 절반으로 센다`() {
         val previous = (1..20).map { it.toDouble() }
-        assertScore(position = 19.5 / 20, high = true, tail = 1 / 21.0, score(20.0, previous)) // 최고와 동점
-        assertScore(position = 0.5 / 20, high = false, tail = 1 / 21.0, score(1.0, previous)) // 최저와 동점
+        assertScore(position = 19.5 / 20, level = 98, score(20.0, previous)) // 최고와 동점
+        assertScore(position = 0.5 / 20, level = 3, score(1.0, previous)) // 최저와 동점
     }
 
     @Test
-    fun `모두 같은 값이어도 순위는 보이고 z만 비운다`() {
+    fun `0과 100은 모든 날보다 낮거나 높을 때만 나온다`() {
+        assertEquals(100, score(240, 0, 240, null).level)
+        assertEquals(99, score(239, 0, 240, null).level) // 99.8
+        assertEquals(99, score(239, 1, 240, null).level) // 99.6
+        assertEquals(1, score(0, 239, 240, null).level) // 0.2
+        assertEquals(0, score(0, 240, 240, null).level)
+        assertEquals(58, score(23, 17, 40, null).level) // 소수로 곱하면 57.49…가 되는 57.5
+    }
+
+    @Test
+    fun `모두 같은 값이어도 위치는 보이고 z만 비운다`() {
         val same = List(20) { 0.1 }
-        assertScore(position = 0.5, high = true, tail = 1 / 21.0, score(0.1, same))
-        assertScore(position = 1.0, high = true, tail = 1 / 21.0, score(0.2, same))
+        assertScore(position = 0.5, level = 50, score(0.1, same))
+        assertScore(position = 1.0, level = 100, score(0.2, same))
         assertNull(score(0.1, same).z)
         assertNull(score(0.2, same).z)
     }
@@ -69,7 +78,7 @@ class GaugesTest {
         val z = PERIODS.map { 2 / deviation(it) }
         assertScores(z, gauges(history(days = 240), price = "4").price)
         assertScores(z.dropLast(1) + null, gauges(history(days = 239), price = "4").price)
-        assertScore(position = 1.0, high = true, tail = 1 / 241.0, gauges(history(days = 240), price = "4").price.scores.last()!!)
+        assertScore(position = 1.0, level = 100, gauges(history(days = 240), price = "4").price.scores.last()!!)
     }
 
     @Test
@@ -245,10 +254,9 @@ class GaugesTest {
         (60 downTo 1).map { flow(it, "${oneOrThree(it)}0", "${oneOrThree(it)}0", confirmed = true) } + listOfNotNull(todayFlow),
     )
 
-    private fun assertScore(position: Double, high: Boolean, tail: Double, actual: Score) {
+    private fun assertScore(position: Double, level: Int, actual: Score) {
         assertEquals(position, actual.position, 1e-12)
-        assertEquals(high, actual.high)
-        assertEquals(tail, actual.tail, 1e-12)
+        assertEquals(level, actual.level)
     }
 
     /** 짧은 기간부터 z를 비교한다. null은 날짜가 모자란 기간이고, [expected]에 없는 긴 기간도 비어야 한다. */

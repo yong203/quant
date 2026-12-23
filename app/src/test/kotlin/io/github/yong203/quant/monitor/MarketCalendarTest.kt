@@ -69,6 +69,20 @@ class MarketCalendarTest {
     }
 
     @Test
+    fun `정규장과 그 밖의 거래 시간과 닫힌 시간을 구분한다`() {
+        val phases = mapOf(
+            kr.now("2026-03-25T08:30:00+09:00") to MarketPhase.EXTENDED,
+            kr.now("2026-03-25T09:00:00+09:00") to MarketPhase.REGULAR,
+            kr.now("2026-03-25T15:30:00+09:00") to MarketPhase.EXTENDED,
+            kr.now("2026-03-25T20:00:00+09:00") to MarketPhase.CLOSED,
+            krHoliday.now("2026-05-05T11:00:00+09:00") to MarketPhase.CLOSED,
+            us.now("2026-03-25T10:00:00+09:00") to MarketPhase.EXTENDED,
+            us.now("2026-03-26T01:00:00+09:00") to MarketPhase.REGULAR,
+        )
+        for ((status, phase) in phases) assertEquals(status?.name, phase, status?.phase)
+    }
+
+    @Test
     fun `지금을 덮지 못하는 달력으로는 장 상태를 말하지 않는다`() {
         assertEquals("정규장", kr.at("2026-03-26T10:00:00+09:00"))
         assertNull(kr.at("2026-03-27T10:00:00+09:00"))
@@ -108,7 +122,8 @@ class MarketCalendarTest {
     }
 
     private fun MarketCalendar.day(at: String) = tradingDay(OffsetDateTime.parse(at).toInstant()).toString()
-    private fun MarketCalendar.at(at: String) = status(OffsetDateTime.parse(at).toInstant())
+    private fun MarketCalendar.now(at: String) = status(OffsetDateTime.parse(at).toInstant())
+    private fun MarketCalendar.at(at: String) = now(at)?.name
 
     private fun candles(vararg bars: Pair<String, String>) = tossJson.decodeFromString<CandlePage>(
         candlePage(bars.map { (time, close) -> candle(time, close) }),

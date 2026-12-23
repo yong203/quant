@@ -12,7 +12,11 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 
-class MarketSession(val name: String, val start: Instant, val end: Instant)
+enum class MarketPhase { REGULAR, EXTENDED, CLOSED }
+
+data class MarketStatus(val name: String, val phase: MarketPhase)
+
+class MarketSession(val status: MarketStatus, val start: Instant, val end: Instant)
 
 /** [sessions]가 비어 있으면 휴장일이다. */
 class MarketDay(val date: LocalDate, val sessions: List<MarketSession>)
@@ -41,11 +45,12 @@ class MarketCalendar(private val country: Country, private val days: List<Market
         days.none { it.date == day && it.sessions.any { session -> now < session.end } }
 
     /** 달력이 [now]를 덮지 못하면 null. */
-    fun status(now: Instant): String? {
+    fun status(now: Instant): MarketStatus? {
         if (!covers(now)) return null
-        days.flatMap { it.sessions }.find { now >= it.start && now < it.end }?.let { return it.name }
+        days.flatMap { it.sessions }.find { now >= it.start && now < it.end }?.let { return it.status }
         val today = now.atZone(country.zone).toLocalDate()
-        return if (days.any { it.date == today && it.sessions.isEmpty() }) "휴장" else "거래 시간 외"
+        val holiday = days.any { it.date == today && it.sessions.isEmpty() }
+        return MarketStatus(if (holiday) "휴장" else "거래 시간 외", MarketPhase.CLOSED)
     }
 
     /** 달력보다 오래된 시세. 미국은 현지 20시부터 다음 거래일의 데이마켓이다. */
@@ -58,6 +63,8 @@ class MarketCalendar(private val country: Country, private val days: List<Market
     }
 
     companion object {
+        private const val REGULAR = "정규장"
+
         fun kr(page: CalendarPage<KrDay>) = MarketCalendar(
             Country.KR,
             page.days.map { day ->
@@ -65,7 +72,7 @@ class MarketCalendar(private val country: Country, private val days: List<Market
                 day(
                     day.date,
                     "프리마켓" to hours?.preMarket,
-                    "정규장" to hours?.regularMarket,
+                    REGULAR to hours?.regularMarket,
                     "애프터마켓" to hours?.afterMarket,
                 )
             },
@@ -78,7 +85,7 @@ class MarketCalendar(private val country: Country, private val days: List<Market
                     day.date,
                     "데이마켓" to day.dayMarket,
                     "프리마켓" to day.preMarket,
-                    "정규장" to day.regularMarket,
+                    REGULAR to day.regularMarket,
                     "애프터마켓" to day.afterMarket,
                 )
             },
@@ -87,7 +94,8 @@ class MarketCalendar(private val country: Country, private val days: List<Market
         private fun day(date: LocalDate, vararg sessions: Pair<String, SessionTime?>) = MarketDay(
             date,
             sessions.mapNotNull { (name, time) ->
-                time?.let { MarketSession(name, it.startTime.toInstant(), it.endTime.toInstant()) }
+                val phase = if (name == REGULAR) MarketPhase.REGULAR else MarketPhase.EXTENDED
+                time?.let { MarketSession(MarketStatus(name, phase), it.startTime.toInstant(), it.endTime.toInstant()) }
             },
         )
     }

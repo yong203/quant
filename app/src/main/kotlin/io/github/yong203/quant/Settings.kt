@@ -2,6 +2,7 @@ package io.github.yong203.quant
 
 import android.content.Context
 import androidx.core.content.edit
+import io.github.yong203.quant.monitor.CardOrder
 import io.github.yong203.quant.monitor.CardView
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -13,6 +14,7 @@ class Settings(context: Context) {
     private val _listOpen = MutableStateFlow(prefs.getBoolean(LIST_OPEN, true))
     private val _cardsOpen = MutableStateFlow(prefs.getBoolean(CARDS_OPEN, false))
     private val _cardView = MutableStateFlow(CardView.decode(prefs.getString(CARD_VIEW, null)))
+    private val _cardOrder = MutableStateFlow(CardOrder.decode(prefs.getString(CARD_ORDER, null)))
     private val _selectedStock = MutableStateFlow(prefs.getString(SELECTED_STOCK, null))
 
     val keepScreenOn: StateFlow<Boolean> = _keepScreenOn.asStateFlow()
@@ -25,6 +27,8 @@ class Settings(context: Context) {
 
     /** 카드에 보일 기간과 항목. */
     val cardView: StateFlow<CardView> = _cardView.asStateFlow()
+
+    val cardOrder: StateFlow<CardOrder> = _cardOrder.asStateFlow()
 
     /** 마지막에 고른 종목의 코드. 목록에서 빠진 종목일 수도 있다. */
     val selectedStock: StateFlow<String?> = _selectedStock.asStateFlow()
@@ -49,6 +53,11 @@ class Settings(context: Context) {
         _cardView.value = view
     }
 
+    fun setCardOrder(order: CardOrder) {
+        prefs.edit { putString(CARD_ORDER, order.encode()) }
+        _cardOrder.value = order
+    }
+
     fun setSelectedStock(symbol: String) {
         prefs.edit { putString(SELECTED_STOCK, symbol) }
         _selectedStock.value = symbol
@@ -59,6 +68,7 @@ class Settings(context: Context) {
         const val LIST_OPEN = "listOpen"
         const val CARDS_OPEN = "cardsOpen"
         const val CARD_VIEW = "cardView"
+        const val CARD_ORDER = "cardOrder"
         const val SELECTED_STOCK = "selectedStock"
     }
 }

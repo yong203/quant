@@ -16,13 +16,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.yong203.quant.monitor.CardView
 import io.github.yong203.quant.monitor.DEFAULT_PERIODS
+import io.github.yong203.quant.monitor.Feed
 import io.github.yong203.quant.monitor.Gauge
 import io.github.yong203.quant.monitor.Gauges
+import io.github.yong203.quant.monitor.MarketPhase
+import io.github.yong203.quant.monitor.MarketStatus
 import io.github.yong203.quant.monitor.Quote
 import io.github.yong203.quant.monitor.Score
 import io.github.yong203.quant.monitor.Stock
 import io.github.yong203.quant.monitor.changeRate
-import io.github.yong203.quant.monitor.rankScore
+import io.github.yong203.quant.monitor.score
 import io.github.yong203.quant.toss.Country
 import java.math.BigDecimal
 import java.time.LocalDate
@@ -64,14 +67,14 @@ internal object GuideExample {
 
     /** [DEFAULT_PERIODS]마다 더 낮은 날 수, 더 높은 날 수, z. */
     private fun scores(vararg counts: Triple<Int, Int, Double>): List<Score> =
-        DEFAULT_PERIODS.zip(counts) { period, (lower, higher, z) -> rankScore(lower, higher, period, z) }
+        DEFAULT_PERIODS.zip(counts) { period, (lower, higher, z) -> score(lower, higher, period, z) }
 }
 
 /** 카드와 상세 화면의 수치를 설명하는 안내서. */
 @Composable
 fun GuideScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     val example = GuideExample
-    val price = example.gauges.price.scores.map { formatRank(it!!) }
+    val price = example.gauges.price.scores.map { it!!.level }
     val foreigner = example.gauges.foreigner!!
     val foreignerShare = formatNetShare(foreigner.netShare!!)
     val institution = example.gauges.institution!!
@@ -88,6 +91,7 @@ fun GuideScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 itemFresh = false,
                 quote = example.quote,
                 live = true,
+                market = Feed(MarketStatus("거래 시간 외", MarketPhase.CLOSED), fresh = true),
                 gauges = example.gauges,
                 fresh = true,
                 view = CardView(),
@@ -97,21 +101,22 @@ fun GuideScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             Column(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Reading("가격 20일  ${price[0]}", "최근 한 달과 비교하면 중간쯤입니다.")
                 Reading("가격 60일  ${price[2]}", "석 달로 넓혀 보면 낮은 편입니다.")
-                Reading("거래량 20일  ${formatRank(example.gauges.volume.scores[0]!!)}", "평소만큼 거래됐습니다.")
-                Reading("외국인  $foreignerShare", "판 것보다 산 것이 많습니다. 20일 ${formatRank(foreigner.scores[0]!!)}라 평소보다 조금 많이 산 편입니다.")
-                Reading("기관 60일  ${formatRank(institution.scores[2]!!)}", "석 달 가운데 많이 산 편이라 빨강 구간입니다.")
+                Reading("거래량 20일  ${example.gauges.volume.scores[0]!!.level}", "평소만큼 거래됐습니다.")
+                Reading("외국인  $foreignerShare", "판 것보다 산 것이 많습니다. 20일 숫자가 ${foreigner.scores[0]!!.level}이라 평소보다 많이 산 편입니다.")
+                Reading("기관 60일  ${institution.scores[2]!!.level}", "석 달 가운데 많이 산 편이라 빨강 구간입니다.")
             }
         }
 
         Section("1. 카드 읽는 법") {
             Term("바늘", "지금 값이 최근 거래일들 가운데 어디쯤인지 가리킵니다. 왼쪽 끝은 최저, 가운데는 중간, 오른쪽 끝은 최고입니다.")
-            Term("색", "가운데 회색은 평소 범위, 파랑은 낮은 쪽, 빨강은 높은 쪽입니다. 바깥으로 갈수록 진하고, 바늘이 있는 구간만 밝습니다. 아래 숫자는 왼쪽 끝을 0%, 오른쪽 끝을 100%로 본 바늘의 위치입니다.")
+            Term("색", "가운데 회색은 평소 범위, 파랑은 낮은 쪽, 빨강은 높은 쪽입니다. 바깥으로 갈수록 진하고, 바늘이 있는 구간만 밝습니다. 구간은 아래처럼 큰 숫자로 나눕니다.")
             Zones()
-            Term("큰 숫자", "순위입니다. 가격 20일의 ${price[0]}는 지난 20거래일과 이날을 합친 21개 값 가운데 높은 쪽에서 10번째라는 뜻입니다.")
+            Term("큰 숫자", "바늘의 위치입니다. 0은 지난 어느 날보다도 낮고, 50은 중간, 100은 어느 날보다도 높습니다. 80이면 지난 거래일의 약 80%보다 높다는 뜻입니다.")
             Term("작은 숫자", "z라고 합니다. 평균에서 얼마나 크게 벗어났는지이며 5번에서 설명합니다.")
             Term("20·40·60일", "비교하는 거래일 수입니다. 장이 열린 날만 세므로 약 한 달, 두 달, 석 달입니다. 비교하는 날에 오늘은 넣지 않습니다.")
             Term("기간마다 다름", "같은 가격도 20일로는 ${price[0]}, 60일로는 ${price[2]}입니다. 한 달 사이에는 중간이지만 석 달 사이에는 낮다는 뜻입니다.")
             Term("고르기", "카드 화면 위쪽의 “표시”에서 보일 기간과 항목을 고릅니다. 120일(약 반년)과 240일(약 1년)도 있으며 처음에는 꺼져 있습니다.")
+            Term("순서 바꾸기", "카드를 길게 누른 뒤 끌어서 옮깁니다. 상세 화면의 목록 순서는 바뀌지 않습니다.")
         }
         Section("2. 가격") {
             Term("비교 대상", "지금 가격을 지난 거래일들의 종가와 비교합니다. 체결될 때마다 바늘이 움직입니다.")
@@ -134,14 +139,14 @@ fun GuideScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             Term("장중", "거래량은 늘기만 하지만, 순매수는 사고파는 데 따라 오르내리고 부호가 바뀌기도 합니다.")
             Term("미국 종목", "투자자별 자료가 없어 가격과 거래량만 보입니다.")
         }
-        Section("5. 상위 %와 z의 차이") {
-            Term("상위·하위 %", "순위입니다. 몇 번째인지만 알려 주고, 얼마나 차이 나는지는 알려 주지 않습니다.")
+        Section("5. 0~100 숫자와 z의 차이") {
+            Term("0~100 숫자", "지난 거래일 가운데 어디쯤인지만 알려 주고, 얼마나 차이 나는지는 알려 주지 않습니다.")
             Term("z", "평소의 들쭉날쭉한 정도에 비해 평균에서 몇 배 벗어났는지입니다. 0이면 평균과 같고, +면 평균보다 높고, -면 낮습니다.")
             Term("z의 범위", "정해진 끝은 없습니다. 대부분 -3과 +3 사이에 있고, 그보다 크면 드문 일입니다.")
-            Term("함께 보기", "예를 들어 똑같이 상위 2%라도 z가 +2.0이면 조금, +10.0이면 훨씬 크게 튄 것입니다.")
-            Term("가장 높을 때", "20일은 21개 가운데 1등이어도 상위 5%까지만 나옵니다. 40일과 60일은 2%, 120일은 1%, 240일은 1% 미만까지 나옵니다.")
+            Term("함께 보기", "예를 들어 똑같이 100이라도 z가 +2.0이면 조금, +10.0이면 훨씬 크게 튄 것입니다.")
         }
         Section("6. 표시") {
+            Term("장 상태의 점", "채운 초록은 정규장, 초록 테두리는 정규장 앞뒤의 거래 시간, 회색은 거래 시간 외나 휴장입니다.")
             Term("잠정", "장중에 임시로 집계한 값입니다. 그날 저녁에 확정되면서 달라질 수 있습니다.")
             Term("12/22 같은 날짜", "오늘 값이 아니라 그 날짜의 값입니다.")
             Term("흐린 값", "갱신이 멈춰 지금 값이 아닐 수 있습니다.")
@@ -198,8 +203,9 @@ private fun Zones() {
     Row(Modifier.fillMaxWidth()) {
         for (zone in GAUGE_ZONES) {
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                Dial((zone.from + zone.to) / 2, Modifier.fillMaxWidth().height(40.dp))
-                Label("${(zone.from * 100).toInt()}~${(zone.to * 100).toInt()}%")
+                val levels = (0..100).filter { gaugeZone(it) == zone }
+                Dial((zone.from + zone.to) / 200.0, zone, Modifier.fillMaxWidth().height(40.dp))
+                Label("${levels.first()}~${levels.last()}")
             }
         }
     }

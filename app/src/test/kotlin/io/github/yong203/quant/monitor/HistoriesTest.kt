@@ -10,6 +10,8 @@ import io.github.yong203.quant.toss.TossException
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
@@ -101,8 +103,16 @@ class HistoriesTest {
     @Test
     fun `긴 기간은 이어 받고 다 받은 뒤에는 최근 것만 받는다`() {
         val asked = servePages(days = 400)
+        val serve = server.replies.getValue("/api/v1/candles")
+        val firstSeen = CountDownLatch(1)
+        server.replies["/api/v1/candles"] = { request ->
+            if (request.url.queryParameter("before") != null) firstSeen.await(10, TimeUnit.SECONDS)
+            serve(request)
+        }
         running(histories(refresh = 100.milliseconds)) { histories ->
+            // 이어 받기 전에도 첫 묶음은 보인다.
             eventually { histories.state.value["005930"]?.value?.let { it.bars.size == 200 && it.flows!!.size == 100 } == true }
+            firstSeen.countDown()
             eventually { asked.count { it.startsWith("flows 5 ") } >= 2 }
             val history = histories.state.value.getValue("005930").value!!
             assertTrue(history.complete)

@@ -2,6 +2,7 @@ package io.github.yong203.quant.monitor
 
 import java.math.BigDecimal
 import java.time.LocalDate
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /** 비교하는 직전 거래일 수. */
@@ -49,11 +50,10 @@ class History(
  * 어떤 값이 직전 n거래일 가운데 어디쯤인지.
  *
  * @property position 최저보다 낮으면 0, 가운데면 0.5, 최고보다 높으면 1. 같은 날은 절반으로 센다.
- * @property high 가운데거나 그보다 높은지. [tail]이 상위인지 하위인지를 정한다.
- * @property tail 지금 값을 넣은 n+1개에서 [high]면 위에서, 아니면 아래에서 센 순위의 비율. 0.5를 넘지 않는다.
+ * @property level [position]을 0~100으로 반올림한 값. 0과 100은 모든 날보다 낮거나 높을 때만 쓴다.
  * @property z 평균에서 표본 표준편차의 몇 배만큼 떨어졌는지. 표준편차가 0이면 null.
  */
-class Score(val position: Double, val high: Boolean, val tail: Double, val z: Double?)
+class Score(val position: Double, val level: Int, val z: Double?)
 
 /**
  * 계기판 한 열.
@@ -109,22 +109,23 @@ fun gauges(
     )
 }
 
-/** 정규분포로 환산하지 않고 [previous]와 직접 비교해 순위를 센다. */
+/** 정규분포로 환산하지 않고 [previous]와 직접 비교한다. */
 fun score(value: Double, previous: List<Double>): Score {
     val lower = previous.count { it < value }
     val higher = previous.count { it > value }
-    return rankScore(lower, higher, previous.size, zScore(value, previous))
+    return score(lower, higher, previous.size, zScore(value, previous))
 }
 
-/** 비교한 [count]일 가운데 [lower]일은 더 낮고 [higher]일은 더 높을 때의 위치와 순위. */
-fun rankScore(lower: Int, higher: Int, count: Int, z: Double?): Score {
-    val high = lower >= higher
-    return Score(
-        position = (lower + (count - lower - higher) / 2.0) / count,
-        high = high,
-        tail = (((if (high) higher else lower) + 1.0) / (count + 1)).coerceAtMost(0.5),
-        z = z,
-    )
+/** 비교한 [count]일 가운데 [lower]일은 더 낮고 [higher]일은 더 높을 때. */
+fun score(lower: Int, higher: Int, count: Int, z: Double?): Score {
+    // 절반으로 센 날까지 정수로 두어 반올림이 소수 오차에 흔들리지 않게 한다.
+    val halves = 2 * lower + (count - lower - higher)
+    val level = when (halves) {
+        0 -> 0
+        2 * count -> 100
+        else -> (halves * 100 / (2.0 * count)).roundToInt().coerceIn(1, 99)
+    }
+    return Score(halves / (2.0 * count), level, z)
 }
 
 private fun zScore(value: Double, previous: List<Double>): Double? {

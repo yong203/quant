@@ -2,6 +2,7 @@ package io.github.yong203.quant.ui
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
@@ -31,8 +33,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.yong203.quant.monitor.MarketPhase
+import io.github.yong203.quant.monitor.MarketStatus
 
 /** 손가락으로 누르는 것의 최소 크기. */
 val TOUCH = 48.dp
@@ -93,6 +98,28 @@ fun Choice(text: String, selected: Boolean, onClick: () -> Unit) {
                     .background(colors.onSurface),
             )
         }
+    }
+}
+
+/** 장 상태. 점의 모양만으로도 구분되게 한다. null이면 아직 모른다. */
+@Composable
+fun MarketLabel(status: MarketStatus?, style: TextStyle) {
+    val colors = MaterialTheme.colorScheme
+    val dot = Modifier.size(8.dp)
+    val open = status != null && status.phase != MarketPhase.CLOSED
+    Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+        when (status?.phase) {
+            MarketPhase.REGULAR -> Box(dot.background(LIVE, CircleShape))
+            MarketPhase.EXTENDED -> Box(dot.border(1.5.dp, LIVE, CircleShape))
+            MarketPhase.CLOSED -> Box(dot.background(colors.outline, CircleShape))
+            null -> {}
+        }
+        Text(
+            status?.name ?: "확인 중",
+            style = style,
+            color = if (open) colors.onSurface else colors.onSurfaceVariant,
+            maxLines = 1,
+        )
     }
 }
 

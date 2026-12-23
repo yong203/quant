@@ -9,15 +9,15 @@ class GuideExampleTest {
     @Test
     fun `예시 카드는 그날 화면에 보인 값과 같다`() {
         val gauges = GuideExample.gauges
-        assertEquals(listOf("상위 48%", "하위 32%", "하위 21%"), gauges.price.ranks())
-        assertEquals(listOf("상위 50%", "하위 46%", "하위 46%"), gauges.volume.ranks())
-        assertEquals(listOf("상위 24%", "상위 22%", "상위 21%"), gauges.foreigner!!.ranks())
-        assertEquals(listOf("상위 29%", "상위 24%", "상위 20%"), gauges.institution!!.ranks())
+        assertEquals(listOf(53, 31, 21), gauges.price.levels())
+        assertEquals(listOf(50, 45, 45), gauges.volume.levels())
+        assertEquals(listOf(80, 80, 80), gauges.foreigner!!.levels())
+        assertEquals(listOf(75, 78, 82), gauges.institution!!.levels())
         assertEquals("+4.9%", formatNetShare(gauges.foreigner!!.netShare!!))
         assertEquals("+5.2%", formatNetShare(gauges.institution!!.netShare!!))
         assertEquals("+2.70%", formatRate(GuideExample.quote.changeRate!!))
         assertEquals("1,285,904", formatVolume(GuideExample.foreignerNet))
     }
 
-    private fun Gauge.ranks() = scores.map { formatRank(it!!) }
+    private fun Gauge.levels() = scores.map { it!!.level }
 }
