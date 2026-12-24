@@ -45,4 +45,15 @@ class FormatTest {
         assertEquals("12/22", formatReading(Measure.VOLUME, Gauge(emptyList(), day)))
         assertEquals("", formatReading(Measure.PRICE, Gauge(emptyList())))
     }
+
+    @Test
+    fun `합계는 부호와 만, 억으로 짧게 쓴다`() {
+        val expected = mapOf(
+            0L to "0", 9_876L to "+9,876", -9_999L to "-9,999", 10_000L to "+1.0만", -24_636L to "-2.5만",
+            99_499L to "+9.9만", 99_500L to "+10만", 12_340_000L to "+1,234만", -99_994_999L to "-9,999만",
+            99_995_000L to "+1.0억", -440_706_675L to "-4.4억", 123_456_789_000L to "+1,234.6억",
+        )
+        for ((value, text) in expected) assertEquals("합계 $text", formatSum(BigDecimal(value)))
+        assertEquals("합계 –", formatSum(null))
+    }
 }

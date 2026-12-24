@@ -31,7 +31,12 @@ enum class Measure(val title: String, vararg sources: Source) {
     val domestic get() = !covers(Country.US)
 
     fun covers(country: Country) = sources.all { it.covers(country) }
+
+    /** 순매수라서 기간 합계를 낼 수 있는지. */
+    val summable get() = this in SUMMABLE
 }
+
+private val SUMMABLE = setOf(Measure.INDIVIDUAL, Measure.FOREIGNER, Measure.INSTITUTION, Measure.PENSION, Measure.PROGRAM)
 
 /** 처음에 켜 두는 항목. */
 val DEFAULT_MEASURES = listOf(Measure.PRICE, Measure.VOLUME, Measure.FOREIGNER, Measure.INSTITUTION)
@@ -39,9 +44,17 @@ val DEFAULT_MEASURES = listOf(Measure.PRICE, Measure.VOLUME, Measure.FOREIGNER, 
 /** 처음에 켜 두는 기간. */
 val DEFAULT_PERIODS = listOf(20, 40, 60)
 
-/** 카드에 보일 기간과 항목. 고른 순서와 상관없이 늘 같은 순서다. */
+/**
+ * 카드에 보일 기간과 항목. 고른 순서와 상관없이 늘 같은 순서다.
+ *
+ * @property sums 순매수 항목에 기간마다 합계를 덧붙일지.
+ */
 @Serializable
-data class CardView(val periods: List<Int> = DEFAULT_PERIODS, val measures: List<Measure> = DEFAULT_MEASURES) {
+data class CardView(
+    val periods: List<Int> = DEFAULT_PERIODS,
+    val measures: List<Measure> = DEFAULT_MEASURES,
+    val sums: Boolean = false,
+) {
     /** 기간과 항목 중 하나라도 비면 계기판이 없다. */
     val hasGauges get() = periods.isNotEmpty() && measures.isNotEmpty()
 
@@ -54,6 +67,10 @@ data class CardView(val periods: List<Int> = DEFAULT_PERIODS, val measures: List
 
     /** 모든 카드에 맞춘 열. 미국 종목만 있으면 국내 종목에만 있는 항목의 자리를 두지 않는다. */
     fun columns(countries: Set<Country>) = measures.filter { countries.any(it::covers) }
+
+    /** [measure]를 보이는 데 쓰는 기록. 합계는 일봉으로 빠진 날과 액면분할을 가려낸다. */
+    fun sources(measure: Measure): Set<Source> =
+        if (sums && measure.summable) measure.sources.toSet() + Source.BARS else measure.sources.toSet()
 
     fun toggle(period: Int) = copy(periods = toggled(PERIODS, periods, period))
 

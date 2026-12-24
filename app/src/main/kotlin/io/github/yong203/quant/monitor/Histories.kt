@@ -62,9 +62,9 @@ class Histories(
     private val _state = MutableStateFlow<Map<String, History>>(emptyMap())
     val state: StateFlow<Map<String, History>> = _state.asStateFlow()
 
-    /** 화면에 보이는 [measures]에 쓰는 기록만 받는다. 비어 있으면 아무것도 받지 않는다. */
-    fun show(measures: Collection<Measure>) {
-        wanted.value = measures.flatMapTo(mutableSetOf()) { it.sources }
+    /** 화면에 쓰는 [sources]만 받는다. 비어 있으면 아무것도 받지 않는다. */
+    fun show(sources: Collection<Source>) {
+        wanted.value = sources.toSet()
     }
 
     suspend fun run(): Unit = wanted.map { it.isNotEmpty() }.distinctUntilChanged().collectLatest { shown ->

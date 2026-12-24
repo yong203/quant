@@ -11,6 +11,12 @@ val PERIODS = listOf(20, 40, 60, 120, 240)
 private const val RATE_PERIOD = 20
 
 /**
+ * 투자자별 수량의 합에 대한 일봉 거래량의 비가 이 안이면 두 기록의 주식 단위가 같다.
+ * 단위가 같아도 투자자별 기록이 조금 적어 비가 1.2쯤 되는 날이 있고, 액면분할이나 병합은 비가 2배나 절반으로 벌어진다.
+ */
+private val SAME_UNIT = 0.7..1.4
+
+/**
  * 어떤 값이 직전 n거래일 가운데 어디쯤인지.
  *
  * @property position 최저보다 낮으면 0, 가운데면 0.5, 최고보다 높으면 1. 같은 날은 절반으로 센다.
@@ -34,6 +40,7 @@ enum class Partial(val title: String) {
  * @property scores [PERIODS] 순서. 날짜가 모자라면 null.
  * @property asOf 오늘이 아닌 거래일의 값이면 그 날짜.
  * @property partial 다 끝난 하루치면 null.
+ * @property sums [PERIODS] 순서의 순매수 수량 합계. 구하지 않았거나 알 수 없으면 null.
  * @property value [scores]가 비교한 소수 비율. 가격과 거래량처럼 비율이 아니거나 값이 없으면 null.
  */
 class Gauge(
@@ -41,12 +48,15 @@ class Gauge(
     val asOf: LocalDate? = null,
     val partial: Partial? = null,
     val value: Double? = null,
+    val sums: List<BigDecimal?> = NO_SUMS,
 )
 
 /**
  * @property volumeRate 장중에 오늘 거래량이 직전 20거래일 평균의 몇 배인지. 장이 끝났으면 null.
  */
 class Gauges(val columns: Map<Measure, Gauge>, val volumeRate: BigDecimal?)
+
+private val NO_SUMS = PERIODS.map { null }
 
 private val EMPTY = Gauge(PERIODS.map { null })
 
@@ -57,6 +67,7 @@ private class DayValue(val day: Long, val value: Double, val partial: Partial? =
  * @param price 현재가. [priceDay]는 그 시세가 속한 거래일.
  * @param today 지금의 거래일. 알 수 없으면 null이고, 그때는 어떤 값도 오늘 것으로 보지 않는다.
  * @param measures 그 종목의 시장에 있는 항목. 아직 받지 못한 항목은 빈 계기판이다.
+ * @param sums 순매수 항목의 기간 합계도 구할지.
  */
 fun gauges(
     history: History,
@@ -64,6 +75,7 @@ fun gauges(
     priceDay: LocalDate?,
     today: LocalDate?,
     measures: Collection<Measure>,
+    sums: Boolean,
 ): Gauges {
     val bars = history.bars.value
     return Gauges(
@@ -74,7 +86,7 @@ fun gauges(
                 Measure.RANGE -> gauge(ranges(bars, today), today)
                 Measure.VOLUME -> volumeGauge(bars, today)
                 Measure.INDIVIDUAL, Measure.FOREIGNER, Measure.INSTITUTION, Measure.PENSION, Measure.PROGRAM ->
-                    gauge(netShares(history, measure, today), today)
+                    gauge(netShares(history, measure, today), today, if (sums) netSums(history, measure) else NO_SUMS)
                 Measure.FOREIGN_HOLDING, Measure.SHORT_SELLING, Measure.CREDIT -> gauge(rates(history, measure), today)
             }
         },
@@ -114,10 +126,10 @@ private fun scores(value: Double, previous: List<Double>): List<Score?> = PERIOD
 }
 
 /** 마지막 날을 그 전의 확정된 날들과 비교한다. */
-private fun gauge(days: List<DayValue>, today: LocalDate?): Gauge {
-    val last = days.lastOrNull() ?: return EMPTY
+private fun gauge(days: List<DayValue>, today: LocalDate?, sums: List<BigDecimal?> = NO_SUMS): Gauge {
+    val last = days.lastOrNull() ?: return Gauge(EMPTY.scores, sums = sums)
     val previous = days.dropLast(1).filter { it.partial == null }.map { it.value }
-    return Gauge(scores(last.value, previous), asOf(last.day, today), last.partial, last.value)
+    return Gauge(scores(last.value, previous), asOf(last.day, today), last.partial, last.value, sums)
 }
 
 /** 시세의 거래일 [day]보다 앞선 봉. 기록보다 새 거래일의 시세면 그 전날의 확정된 종가가 아직 없어 null이다. */
@@ -196,6 +208,36 @@ private fun netShares(history: History, measure: Measure, today: LocalDate?): Li
         val volume = volume(day.key)?.takeIf { it.signum() > 0 } ?: return@mapNotNull null
         if (!day.confirmed && day.key != todayKey) return@mapNotNull null
         DayValue(day.key, net.toDouble() / volume.toDouble(), Partial.PROVISIONAL.takeUnless { day.confirmed })
+    }
+}
+
+/**
+ * 마지막으로 확정된 날까지 기간마다 순매수 수량을 더한 값. [PERIODS] 순서.
+ *
+ * 거래일은 일봉으로 센다. 기간 안에 확정된 값이 없는 거래일이 있으면 건너뛰지 않고 null로 둔다.
+ * 토스의 투자자별 수량은 수정되지 않은 값이라, 액면분할이나 병합 전의 날이 끼면 단위가 달라 더하지 않는다.
+ */
+private fun netSums(history: History, measure: Measure): List<BigDecimal?> {
+    val bars = history.bars.value ?: return NO_SUMS
+    val days = history.days(measure.sources.last()).associateBy { it.key }
+    val investors = history.days(Source.INVESTORS).associateBy { it.key }
+
+    // 거래정지처럼 거래가 없던 날은 0주다. 프로그램은 그런 날의 기록이 아예 없다.
+    fun isIdle(bar: Bar) = bar.volume?.signum() == 0 && (bar.key < bars.day.toEpochDay() || bars.finished)
+    fun net(bar: Bar) = if (isIdle(bar)) BigDecimal.ZERO else days[bar.key]?.takeIf { it.confirmed }?.values?.get(measure)
+
+    // 수정된 거래량은 마지막 봉의 주식 단위를 따르므로 마지막 봉은 견주지 않는다. 장중이면 거래량이 덜 쌓여 견줄 수도 없다.
+    fun hasSameUnit(bar: Bar): Boolean {
+        if (isIdle(bar) || bar.key == bars.items.last().key) return true
+        val total = investors[bar.key]?.volume?.toDouble() ?: return false
+        return total > 0 && bar.volume != null && bar.volume.toDouble() / total in SAME_UNIT
+    }
+    val end = bars.items.indexOfLast { net(it) != null } + 1
+    return PERIODS.map { count ->
+        if (end < count) return@map null
+        val period = bars.items.subList(end - count, end)
+        val nets = period.mapNotNull(::net)
+        if (nets.size == count && period.all(::hasSameUnit)) nets.sumOf { it } else null
     }
 }
 

@@ -99,13 +99,13 @@ class HistoriesTest {
             eventually { histories.state.value["005930"]?.get(Source.SHORT_SELLING)?.error != null }
             eventually { histories.feeds().count { it.fresh } == 10 }
             val failed = histories.of("005930")
-            assertEquals(listOf(Measure.SHORT_SELLING), Measure.entries.filter(failed::hasFailed))
-            assertEquals(Measure.entries - Measure.SHORT_SELLING, Measure.entries.filter(failed::isFresh))
+            assertEquals(listOf(Measure.SHORT_SELLING), Measure.entries.filter { failed.hasFailed(it.sources) })
+            assertEquals(Measure.entries - Measure.SHORT_SELLING, Measure.entries.filter { failed.isFresh(it.sources) })
             assertTrue(failed[Source.SHORT_SELLING].error is TossException.Api)
-            assertTrue(Measure.entries.none(histories.of("000660")::hasFailed))
+            assertTrue(Measure.entries.none { histories.of("000660").hasFailed(it.sources) })
             server.replies[path] = serve
             eventually { histories.allFresh(Measure.entries) }
-            assertFalse(histories.of("005930").hasFailed(Measure.SHORT_SELLING))
+            assertFalse(histories.of("005930").hasFailed(Measure.SHORT_SELLING.sources))
         }
     }
 
@@ -122,7 +122,7 @@ class HistoriesTest {
         for ((measure, paths) in expected) {
             server.requests.clear()
             running(histories(), listOf(measure)) { histories ->
-                eventually { histories.state.value["005930"]?.isFresh(measure) == true }
+                eventually { histories.state.value["005930"]?.isFresh(measure.sources) == true }
                 delay(50)
             }
             assertEquals(measure.title, paths, asked())
@@ -137,12 +137,12 @@ class HistoriesTest {
             eventually { histories.allFresh(listOf(Measure.PRICE, Measure.CREDIT)) }
             assertEquals(setOf("candles", "credit-trades"), asked())
             server.requests.clear()
-            histories.show(listOf(Measure.PRICE, Measure.SHORT_SELLING))
+            histories.show(listOf(Measure.PRICE, Measure.SHORT_SELLING).flatMap { it.sources })
             eventually { histories.state.value.getValue("005930")[Source.SHORT_SELLING].fresh }
             eventually { !histories.of("005930")[Source.CREDIT].fresh }
             assertEquals(setOf("short-selling"), asked())
             // 다시 켜면 1시간 간격을 기다리지 않는다.
-            histories.show(listOf(Measure.PRICE, Measure.SHORT_SELLING, Measure.CREDIT))
+            histories.show(listOf(Measure.PRICE, Measure.SHORT_SELLING, Measure.CREDIT).flatMap { it.sources })
             eventually { histories.of("005930")[Source.CREDIT].fresh }
             assertEquals(1, server.requests.count { it.endsWith("/short-selling") })
             assertEquals(0, server.requests.count { it.endsWith("/candles") })
@@ -246,7 +246,7 @@ class HistoriesTest {
         val stopped = counts.size
         delay(1_500)
         assertEquals(stopped, counts.size)
-        histories.show(DEFAULT_MEASURES)
+        histories.show(DEFAULT_MEASURES.flatMap { it.sources })
         eventually { histories.allFresh() }
         assertTrue(counts.size > stopped)
     }
@@ -276,7 +276,7 @@ class HistoriesTest {
 
     /** 모든 종목에서 [measures]에 쓰는 기록을 다 받았는지. */
     private fun Histories.allFresh(measures: List<Measure> = DEFAULT_MEASURES) = stocks.value.all { (symbol, country) ->
-        measures.filter { it.covers(country) }.all { state.value[symbol]?.isFresh(it) == true }
+        measures.filter { it.covers(country) }.all { state.value[symbol]?.isFresh(it.sources) == true }
     }
 
     /** 005930의 봉과 투자자별 기록의 개수. */
@@ -292,7 +292,7 @@ class HistoriesTest {
         measures: List<Measure> = DEFAULT_MEASURES,
         check: suspend (Histories) -> Unit,
     ) = runBlocking {
-        histories.show(measures)
+        histories.show(measures.flatMap { it.sources })
         val job = launch(Dispatchers.Default) { histories.run() }
         try {
             check(histories)

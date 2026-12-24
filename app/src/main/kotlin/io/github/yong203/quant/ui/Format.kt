@@ -45,6 +45,22 @@ fun formatValue(measure: Measure, value: Double): String {
     } + "%"
 }
 
+/** 순매수 수량의 합계. 자리를 적게 차지하도록 만과 억으로 줄인다. */
+fun formatSum(value: BigDecimal?): String = "합계 " + (value?.let { signed(it, ::shorten) } ?: "–")
+
+/** 9,999만에서 반올림해 1억이 되는 것처럼 단위가 바뀌는 자리에서도 짧은 쪽으로 쓴다. */
+private fun shorten(value: BigDecimal): String {
+    val size = value.abs()
+    val tenThousands = size.movePointLeft(4)
+    val text = when {
+        size < BigDecimal(10_000) -> format("#,##0", size)
+        tenThousands < BigDecimal("9.95") -> format("0.0", tenThousands) + "만"
+        tenThousands < BigDecimal("9999.5") -> format("#,##0", tenThousands) + "만"
+        else -> format("#,##0.0", size.movePointLeft(8)) + "억"
+    }
+    return if (value.signum() < 0) "-$text" else text
+}
+
 /** 반올림해서 0이면 부호를 붙이지 않는다. */
 private fun signedTenths(value: BigDecimal): String =
     signed(value.setScale(1, RoundingMode.HALF_UP)) { format("0.0", it) }

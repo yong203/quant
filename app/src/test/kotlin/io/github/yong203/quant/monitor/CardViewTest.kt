@@ -2,6 +2,8 @@ package io.github.yong203.quant.monitor
 
 import io.github.yong203.quant.toss.Country
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CardViewTest {
@@ -76,5 +78,24 @@ class CardViewTest {
         assertEquals(view.measures, view.columns(setOf(Country.KR, Country.US)))
         assertEquals(view.measures, view.columns(setOf(Country.KR)))
         assertEquals(listOf(Measure.PRICE, Measure.VOLUME), view.columns(setOf(Country.US)))
+    }
+
+    @Test
+    fun `기간 합계는 처음에 꺼져 있고, 합계가 생기기 전에 저장한 선택은 그대로다`() {
+        assertFalse(CardView.decode(null).sums)
+        val saved = """{"periods":[20,240],"measures":["PENSION"]}"""
+        assertEquals(CardView(listOf(20, 240), listOf(Measure.PENSION), sums = false), CardView.decode(saved))
+        val on = CardView(sums = true)
+        assertEquals(on, CardView.decode(on.encode()))
+        assertTrue(on.toggle(20).toggle(Measure.FOREIGNER).sums)
+    }
+
+    @Test
+    fun `합계를 켜면 순매수 항목에만 일봉도 쓴다`() {
+        assertEquals(setOf(Source.INVESTORS), CardView().sources(Measure.PENSION))
+        val on = CardView(sums = true)
+        assertEquals(setOf(Source.INVESTORS, Source.BARS), on.sources(Measure.PENSION))
+        assertEquals(setOf(Source.CREDIT), on.sources(Measure.CREDIT))
+        assertEquals(5, Measure.entries.count { it.summable })
     }
 }

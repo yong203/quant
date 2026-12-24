@@ -64,6 +64,7 @@ private val PROFIT_HEIGHT = 16.dp
 private val TITLE_HEIGHT = 18.dp
 private val READING_HEIGHT = 16.dp
 private val READING_BASELINE = 14.dp
+private val SUM_HEIGHT = 16.dp
 
 private const val ZONE_GAP_DEGREES = 1.5f
 private val ARC_WIDTH = 9.dp
@@ -73,12 +74,16 @@ private val NEEDLE_WIDTH = 2.dp
 private fun summaryCardHeight(hasProfit: Boolean): Dp =
     CARD_PADDING * 2 + SUMMARY_HEIGHT - if (hasProfit) 0.dp else PROFIT_HEIGHT
 
-/** 처음 구성의 높이 [full]에서 기간의 수만큼 높이거나 낮춘다. 계기판 하나의 높이는 그대로다. */
-private fun cardHeight(full: Dp, view: CardView): Dp {
+/** 처음 구성의 높이 [full]에서 기간의 수만큼 높이거나 낮춘다. 합계가 있으면 칸마다 한 줄씩 높인다. 계기판 하나의 높이는 그대로다. */
+private fun cardHeight(full: Dp, view: CardView, columns: List<Measure>): Dp {
     val header = CARD_PADDING * 2 + SUMMARY_HEIGHT + TITLE_HEIGHT + READING_HEIGHT
     val period = (full - header) / DEFAULT_PERIODS.size
-    return full + period * (view.periods.size - DEFAULT_PERIODS.size)
+    return full + period * (view.periods.size - DEFAULT_PERIODS.size) + sumHeight(view, columns) * view.periods.size
 }
+
+/** 합계 줄의 높이. 합계를 낼 열이 없으면 줄을 두지 않는다. */
+private fun sumHeight(view: CardView, columns: List<Measure>): Dp =
+    if (view.sums && columns.any { it.summable }) SUM_HEIGHT else 0.dp
 
 /** 보유·관심 종목을 한눈에 보는 카드 격자. */
 @Composable
@@ -103,7 +108,7 @@ fun CardsPanel(
         if (stocks.isEmpty()) EmptyGrid(onOpenStocks)
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val height = if (view.hasGauges) {
-                cardHeight(((maxHeight - CARD_GAP * 3) / 2).coerceAtLeast(MIN_CARD_HEIGHT), view)
+                cardHeight(((maxHeight - CARD_GAP * 3) / 2).coerceAtLeast(MIN_CARD_HEIGHT), view, columns)
             } else {
                 summaryCardHeight(hasProfit = stocks.any { it.symbol in held })
             }
@@ -143,9 +148,10 @@ private fun StockCard(
     modifier: Modifier,
 ) {
     val measures = remember(view, stock.country) { view.measures.filter { it.covers(stock.country) } }
-    val gauges = remember(history, quote?.price, quote?.day, today, measures) {
-        gauges(history, quote?.price, quote?.day, today, measures)
+    val gauges = remember(history, quote?.price, quote?.day, today, measures, view.sums) {
+        gauges(history, quote?.price, quote?.day, today, measures, view.sums)
     }
+    val hasFailed = { measure: Measure -> history.hasFailed(view.sources(measure)) }
     CardContent(
         stock = stock,
         item = item,
@@ -154,22 +160,22 @@ private fun StockCard(
         live = live,
         market = market,
         gauges = gauges,
-        isFresh = history::isFresh,
-        hasFailed = history::hasFailed,
+        isFresh = { history.isFresh(view.sources(it)) },
+        hasFailed = hasFailed,
         view = view,
         columns = columns,
         status = {
-            val records = measures.flatMap { it.sources }.distinct().map { history[it] }
+            val records = measures.flatMap(view::sources).distinct().map { history[it] }
             when {
                 !view.hasGauges || measures.isEmpty() -> {}
-                measures.all(history::hasFailed) -> SmallText("지표를 받지 못함", MaterialTheme.colorScheme.error)
-                measures.any(history::hasFailed) -> SmallText("일부 지표를 받지 못함", MaterialTheme.colorScheme.error)
+                measures.all(hasFailed) -> SmallText("지표를 받지 못함", MaterialTheme.colorScheme.error)
+                measures.any(hasFailed) -> SmallText("일부 지표를 받지 못함", MaterialTheme.colorScheme.error)
                 records.any { it.value == null } -> Label("지표를 불러오는 중…")
                 records.any { it.value?.older != null } && view.periods.last() > DEFAULT_PERIODS.last() ->
                     Label("긴 기간을 불러오는 중…")
                 Measure.VOLUME in view.measures -> Label(
                     gauges.volumeRate?.let { "오늘 거래량 20일 평균의 ${formatShare(it)}" }.orEmpty(),
-                    Modifier.dimmedUnless(history.isFresh(Measure.VOLUME)),
+                    Modifier.dimmedUnless(history.isFresh(view.sources(Measure.VOLUME))),
                 )
             }
         },
@@ -233,8 +239,9 @@ fun CardContent(
                 Label("켜 둔 항목은 모두 국내 종목에만 있습니다.")
                 return@Row
             }
+            val sumHeight = sumHeight(view, columns)
             GaugeColumn("", "", view, Modifier.width(PERIOD_WIDTH), fresh = true) { period ->
-                Label("${period}일", Modifier.align(Alignment.Start).padding(bottom = 18.dp))
+                Label("${period}일", Modifier.align(Alignment.Start).padding(bottom = 18.dp + sumHeight))
             }
             for (measure in columns) {
                 val gauge = gauges.columns[measure]
@@ -244,7 +251,7 @@ fun CardContent(
                 }
                 // 가격과 등락률은 시세를 따라 움직인다.
                 val current = priceFresh || measure != Measure.PRICE && measure != Measure.CHANGE
-                MeasureColumn(measure, gauge, current && isFresh(measure), hasFailed(measure), view)
+                MeasureColumn(measure, gauge, current && isFresh(measure), hasFailed(measure), view, sumHeight)
             }
         }
     }
@@ -261,12 +268,25 @@ private fun Profit(item: Holdings.Item, country: Country, modifier: Modifier) {
 }
 
 @Composable
-private fun RowScope.MeasureColumn(measure: Measure, gauge: Gauge, fresh: Boolean, failed: Boolean, view: CardView) {
+private fun RowScope.MeasureColumn(
+    measure: Measure,
+    gauge: Gauge,
+    fresh: Boolean,
+    failed: Boolean,
+    view: CardView,
+    sumHeight: Dp,
+) {
     GaugeColumn(measure.title, formatReading(measure, gauge), view, Modifier.weight(1f), fresh, failed) { period ->
-        val score = gauge.scores[PERIODS.indexOf(period)]
+        val index = PERIODS.indexOf(period)
+        val score = gauge.scores[index]
         Dial(score?.position, score?.let { gaugeZone(it.level) }, Modifier.fillMaxWidth().weight(1f).padding(horizontal = 2.dp))
         Text("${score?.level ?: "–"}", style = GAUGE_LEVEL)
         Label(score?.z?.let(::formatZ) ?: "–")
+        // 합계가 없는 항목도 줄을 비워 계기판의 가로줄을 맞춘다.
+        if (sumHeight > 0.dp) {
+            val sum = if (measure.summable) formatSum(gauge.sums[index]) else ""
+            Label(sum, Modifier.height(sumHeight).paddingFromBaseline(top = READING_BASELINE))
+        }
     }
 }
 

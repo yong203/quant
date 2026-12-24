@@ -72,6 +72,7 @@ internal object GuideExample {
         Measure.FOREIGNER to Gauge(
             scores(Triple(16, 4, 0.7830), Triple(32, 8, 0.7731), Triple(48, 12, 0.8653)),
             value = foreignerNet.toDouble() / volume.toDouble(),
+            sums = listOf(-14_400_932L, -35_072_915L, -56_223_298L).map(::BigDecimal),
         ),
         Measure.INSTITUTION to Gauge(
             scores(Triple(15, 5, 0.6123), Triple(31, 9, 0.7613), Triple(49, 11, 0.8669)),
@@ -92,6 +93,9 @@ internal object GuideExample {
     fun levels(measure: Measure) = all.getValue(measure).scores.filterNotNull().map { it.level }
 
     fun value(measure: Measure) = formatValue(measure, all.getValue(measure).value!!)
+
+    /** [DEFAULT_PERIODS] 순서의 기간 합계. */
+    fun sums(measure: Measure) = all.getValue(measure).sums.map(::formatSum)
 
     /** 값과 가장 짧은 기간의 숫자. */
     fun reading(measure: Measure) = "${value(measure)}(20일 숫자 ${levels(measure)[0]})"
@@ -186,6 +190,19 @@ fun GuideScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             Calculation()
             Term("비율과 계기판", "비율의 부호는 실제로 샀는지 팔았는지를, 계기판은 그 비율이 평소보다 높은지 낮은지를 보여 줍니다.")
             Term("샀지만 파랑", "예를 들어 평소 +5%씩 사던 외국인이 오늘 +1%만 샀다면, 산 것은 맞지만 평소보다 적으므로 바늘은 파랑 쪽에 있습니다.")
+            Term(
+                "기간 합계",
+                "“표시”에서 “기간 합계”를 켜면 개인, 외국인, 기관, 연기금, 프로그램의 z 아래에 붙습니다. 20일 줄은 최근 20거래일, 60일 줄은 60거래일의 순매수를 모두 더한 주식 수입니다. +면 그동안 산 것이, -면 판 것이 더 많습니다.",
+            )
+            Term(
+                "세 숫자의 차이",
+                "하루 값은 “그날 샀나, 팔았나”, 0~100은 “평소보다 많이 샀나”, 기간 합계는 “그동안 모두 합쳐 샀나, 팔았나”에 답합니다. " +
+                    "이날 외국인은 하루에 ${formatVolume(example.foreignerNet)}주를 더 샀고 20일 숫자도 ${example.levels(Measure.FOREIGNER)[0]}이라 평소보다 많이 산 편입니다. " +
+                    "하지만 20일 줄은 “${example.sums(Measure.FOREIGNER)[0]}”, 60일 줄은 “${example.sums(Measure.FOREIGNER)[2]}”입니다. 이날은 샀어도 그동안은 판 것이 훨씬 많았습니다.",
+            )
+            Term("합계는 양", "산 날이 며칠인지가 아니라 주식 수를 더한 것입니다. 19일 동안 조금씩 샀어도 하루에 크게 팔면 -가 될 수 있습니다.")
+            Term("합계의 기간", "거래일마다 새 날이 들어오고 가장 오래된 날이 빠지며 하루씩 밀립니다. 그래서 새로 사거나 팔지 않아도 합계가 달라질 수 있습니다. 장중에는 오늘을 넣지 않고 전 거래일까지 더하며, 오늘 값은 확정된 뒤에 들어갑니다.")
+            Term("합계가 –", "기간 안에 값이 없는 날이 있거나 날짜가 모자랄 때입니다. 액면분할이나 병합이 있던 기간도 앞뒤 한 주의 크기가 달라 더하지 않습니다.")
             Term(
                 "외국인 보유율",
                 "회사가 발행한 주식 가운데 외국인이 가진 비율입니다. 순매수가 하루의 움직임이라면 보유율은 쌓인 결과입니다. 높으면 평소보다 많이, 낮으면 적게 들고 있습니다. " +

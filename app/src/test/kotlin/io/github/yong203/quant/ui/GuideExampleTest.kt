@@ -19,6 +19,7 @@ class GuideExampleTest {
         assertEquals("+5.2%", example.value(Measure.INSTITUTION))
         assertEquals("+2.70%", formatRate(GuideExample.quote.changeRate!!))
         assertEquals("1,285,904", formatVolume(GuideExample.foreignerNet))
+        assertEquals(listOf("합계 -1,440만", "합계 -3,507만", "합계 -5,622만"), GuideExample.sums(Measure.FOREIGNER))
     }
 
     /** 토스에서 받은 기록으로 앱과 따로 계산한 값. */

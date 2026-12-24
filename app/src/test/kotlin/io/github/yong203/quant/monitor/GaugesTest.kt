@@ -7,6 +7,7 @@ import kotlin.math.sqrt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GaugesTest {
@@ -91,7 +92,7 @@ class GaugesTest {
     @Test
     fun `새 거래일의 시세가 먼저 오면 기록을 새로 받을 때까지 가격을 비운다`() {
         val history = history(days = 60)
-        val gauge = gauges(history, BigDecimal("4"), today.plusDays(1), today.plusDays(1), Measure.entries)[Measure.PRICE]
+        val gauge = gauges(history, BigDecimal("4"), today.plusDays(1), today.plusDays(1), Measure.entries, sums = false)[Measure.PRICE]
         assertScores(listOf(null, null, null), gauge)
     }
 
@@ -179,7 +180,7 @@ class GaugesTest {
     @Test
     fun `청한 항목만 열을 만들고 받기 전에는 비워 둔다`() {
         val common = Measure.entries.filter { it.covers(Country.US) }
-        val empty = gauges(History(), BigDecimal("2"), today, today, common)
+        val empty = gauges(History(), BigDecimal("2"), today, today, common, sums = false)
         assertEquals(common, empty.columns.keys.toList())
         for (gauge in empty.columns.values) {
             assertScores(listOf(null, null, null), gauge)
@@ -202,7 +203,7 @@ class GaugesTest {
         // 60일의 등락률에는 종가가 61개 필요하다.
         assertNotNull(up.scores[2])
         assertNull(gauges(history(days = 60), price = "12")[Measure.CHANGE].scores[2])
-        assertNull(gauges(history, BigDecimal("12"), today.plusDays(1), today.plusDays(1), Measure.entries)[Measure.CHANGE].value)
+        assertNull(gauges(history, BigDecimal("12"), today.plusDays(1), today.plusDays(1), Measure.entries, sums = false)[Measure.CHANGE].value)
     }
 
     @Test
@@ -210,12 +211,12 @@ class GaugesTest {
         // 기록은 새 거래일 것이고 어제 종가는 3, 그저께 종가는 1이다.
         val history = history(days = 62)
         for (measure in listOf(Measure.PRICE, Measure.CHANGE)) {
-            val yesterday = gauges(history, BigDecimal("3"), today.minusDays(1), today, Measure.entries)[measure]
+            val yesterday = gauges(history, BigDecimal("3"), today.minusDays(1), today, Measure.entries, sums = false)[measure]
             assertEquals(today.minusDays(1), yesterday.asOf)
             assertNotNull(yesterday.scores[2])
             assertNull(gauges(history, price = "3")[measure].asOf)
         }
-        val change = gauges(history, BigDecimal("3"), today.minusDays(1), today, Measure.entries)[Measure.CHANGE]
+        val change = gauges(history, BigDecimal("3"), today.minusDays(1), today, Measure.entries, sums = false)[Measure.CHANGE]
         assertEquals(2.0, change.value!!, 1e-12)
     }
 
@@ -348,8 +349,86 @@ class GaugesTest {
         assertScores(listOf(-3 / deviation(20), -3 / deviation(40), -3 / deviation(60)), gauges[Measure.INSTITUTION])
     }
 
+    @Test
+    fun `기간마다 마지막 확정일까지의 순매수를 더하고 오늘 잠정치는 넣지 않는다`() {
+        val open = sumHistory(120) + net(0, "9999", confirmed = false)
+        // 1일 전부터 n일 전까지의 합
+        assertSums(listOf(210, 820, 1830, 7260, null), open)
+        assertSums(listOf(210, 820, 1830, 7260, null), sumHistory(120))
+    }
+
+    @Test
+    fun `오늘이 확정되면 오늘을 넣고 가장 오래된 날을 뺀다`() {
+        assertSums(listOf(190 + 1000, 780 + 1000, 1770 + 1000), sumHistory(60) + net(0, "1000"))
+    }
+
+    @Test
+    fun `빠진 날이 있으면 더 오래된 날로 채우지 않고 비운다`() {
+        val all = sumHistory(120)
+        assertSums(listOf(210, null, null, null, null), all.filter { it.key != day(30) })
+        assertSums(listOf(210, null, null, null, null), all.map { if (it.key == day(30)) net(30, null) else it })
+        assertSums(listOf(210, null, null, null, null), all.map { if (it.key == day(30)) net(30, "30", confirmed = false) else it })
+    }
+
+    @Test
+    fun `마지막 날이 늦게 나오면 그 전 확정일까지 더한다`() {
+        assertSums(listOf(230, 860, null), sumHistory(60).filter { it.key != day(1) })
+    }
+
+    @Test
+    fun `거래가 없던 날은 기록이 없어도 0주로 센다`() {
+        val idle = setOf(day(1), day(5))
+        val bars = sumBars(60).map { if (it.key in idle) it.copy(volume = BigDecimal.ZERO) else it }
+        assertSums(listOf(204, 814, 1824), sumHistory(60).filter { it.key !in idle }, bars)
+    }
+
+    @Test
+    fun `거래일 수가 모자라거나 일봉을 받지 못했으면 비운다`() {
+        assertSums(listOf(210, null, null), sumHistory(39))
+        assertSums(listOf(210, null, null), sumHistory(60), sumBars(39))
+        assertSums(listOf(null, null, null), sumHistory(60), emptyList())
+    }
+
+    @Test
+    fun `액면분할이나 병합 전의 날이 끼면 비운다`() {
+        for (factor in listOf("5", "2", "0.5", "0.1")) {
+            fun splitBefore(ago: Int) = sumBars(60).map { if (it.key < day(ago)) it.copy(volume = it.volume!! * BigDecimal(factor)) else it }
+            assertSums(listOf(210, null, null), sumHistory(60), splitBefore(20))
+            assertSums(listOf(null, null, null), sumHistory(60), splitBefore(19))
+        }
+        // 오늘 분할했으면 확정된 날은 모두 옛 단위다.
+        assertSums(listOf(null, null, null), sumHistory(60), sumBars(60).map { if (it.key < day(0)) it.copy(volume = BigDecimal(5000)) else it })
+        // 두 기록의 거래량이 조금 다른 것은 분할이 아니다.
+        assertSums(listOf(210, 820, 1830), sumHistory(60), sumBars(60).map { it.copy(volume = BigDecimal(1205)) })
+    }
+
+    @Test
+    fun `합계는 순매수 항목에만 있고 끄면 구하지 않는다`() {
+        val history = history(sumBars(60), investors = sumHistory(60))
+        val none = PERIODS.map { null }
+        val on = gauges(history, price = "2").columns
+        assertEquals(setOf(Measure.FOREIGNER), on.filterValues { it.sums != none }.keys)
+        val off = gauges(history, BigDecimal("2"), today, today, Measure.entries, sums = false).columns
+        assertTrue(off.values.all { it.sums == none })
+        assertEquals(on.getValue(Measure.FOREIGNER).scores.map { it?.z }, off.getValue(Measure.FOREIGNER).scores.map { it?.z })
+    }
+
+    /** n일 전에는 n주를 순매수했고 거래량은 늘 1000주다. */
+    private fun sumHistory(days: Int) = (days downTo 1).map { net(it, "$it") }
+
+    private fun net(ago: Int, foreigner: String?, confirmed: Boolean = true) =
+        TrendDay(day(ago), mapOf(Measure.FOREIGNER to foreigner?.let(::BigDecimal)), BigDecimal(1000).takeIf { confirmed }, confirmed)
+
+    /** 오늘은 아직 거래량이 덜 쌓였다. */
+    private fun sumBars(days: Int) = (days downTo 1).map { bar(it, "2", "1000") } + bar(0, "2", "10")
+
+    private fun assertSums(expected: List<Int?>, days: List<TrendDay>, bars: List<Bar> = sumBars(120)) {
+        val sums = gauges(history(bars, investors = days), price = "2")[Measure.FOREIGNER].sums
+        assertEquals(expected + List(PERIODS.size - expected.size) { null }, sums.map { it?.toInt() })
+    }
+
     private fun gauges(history: History, price: String, now: LocalDate? = today) =
-        gauges(history, BigDecimal(price), today, now, Measure.entries)
+        gauges(history, BigDecimal(price), today, now, Measure.entries, sums = true)
 
     private operator fun Gauges.get(measure: Measure) = columns.getValue(measure)
 

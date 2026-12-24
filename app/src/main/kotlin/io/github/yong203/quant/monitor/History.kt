@@ -59,10 +59,10 @@ data class History(
 ) {
     operator fun get(source: Source): Feed<Daily<Keyed>> = if (source == Source.BARS) bars else trends[source] ?: Feed()
 
-    /** [measure]에 쓰는 기록을 모두 계속 갱신하고 있는지. */
-    fun isFresh(measure: Measure) = measure.sources.all { get(it).fresh }
+    /** [sources]를 모두 계속 갱신하고 있는지. */
+    fun isFresh(sources: Collection<Source>) = sources.all { get(it).fresh }
 
-    fun hasFailed(measure: Measure) = measure.sources.any { get(it).error != null }
+    fun hasFailed(sources: Collection<Source>) = sources.any { get(it).error != null }
 
     /** [stale]의 값을 멈춘 것으로 둔다. */
     fun stopped(stale: (Source) -> Boolean) = History(
