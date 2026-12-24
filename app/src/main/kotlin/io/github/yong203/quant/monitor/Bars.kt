@@ -2,6 +2,7 @@ package io.github.yong203.quant.monitor
 
 import io.github.yong203.quant.toss.Candle
 import io.github.yong203.quant.toss.Country
+import io.github.yong203.quant.toss.TossClient
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
@@ -40,6 +41,29 @@ fun Candle.toBar(interval: ChartInterval, country: Country) = Bar(
     close = closePrice,
     volume = volume,
 )
+
+/**
+ * @property bars 오래된 순서.
+ * @property older 더 오래된 봉을 받을 때 쓸 값. 끝까지 받았으면 null.
+ */
+class BarPage(val bars: List<Bar>, val older: String?)
+
+/** 최신 봉부터, [before]가 있으면 그 위치부터 [count]개를 받는다. */
+suspend fun TossClient.bars(
+    symbol: String,
+    country: Country,
+    interval: ChartInterval,
+    count: Int,
+    before: String? = null,
+): BarPage {
+    val page = candles(symbol, interval.code, count, before)
+    val bars = page.candles.map { it.toBar(interval, country) }.distinctBy { it.key }
+    // 다음 위치가 요청한 위치 그대로면 더 받을 것이 없다.
+    return BarPage(bars.sortedBy { it.key }, page.nextBefore.takeUnless { it == before })
+}
+
+/** 분봉이 시작하는 시각. */
+fun Bar.minuteStart(): Instant = Instant.ofEpochSecond((key - 1) * MINUTE_SECONDS)
 
 /** 분봉은 `[끝 - 1분, 끝)`의 체결을 모으므로 정각의 체결은 다음 봉에 속한다. */
 fun minuteKey(at: Instant): Long = Math.floorDiv(at.epochSecond, MINUTE_SECONDS) + 1

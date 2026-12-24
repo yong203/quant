@@ -67,6 +67,9 @@ interface DragArea {
     fun keepScroll()
 }
 
+/** 순서가 바뀔 때 맨 위에 보이던 종목을 따라 스크롤하지 않고 지금 자리에 머문다. */
+fun LazyGridState.keepScroll() = requestScrollToItem(firstVisibleItemIndex, firstVisibleItemScrollOffset)
+
 private class GridArea(private val state: LazyGridState, override val padding: Float) : DragArea {
     override val places get() = state.layoutInfo.visibleItemsInfo.map {
         DragArea.Place(it.key as String, it.index, Rect(it.offset.toOffset(), it.size.toSize()))
@@ -79,7 +82,7 @@ private class GridArea(private val state: LazyGridState, override val padding: F
         state.dispatchRawDelta(delta)
     }
 
-    override fun keepScroll() = state.requestScrollToItem(state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset)
+    override fun keepScroll() = state.keepScroll()
 }
 
 private class ListArea(private val state: LazyListState) : DragArea {

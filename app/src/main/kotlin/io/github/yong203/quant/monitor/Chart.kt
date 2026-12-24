@@ -49,8 +49,6 @@ class Chart(
     private val tradingDay: (Country, Instant) -> LocalDate?,
     private val refreshEvery: Duration = 10.seconds,
 ) {
-    private class Page(val bars: List<Bar>, val older: String?)
-
     private class PricedKey(val key: Long, val price: BigDecimal)
 
     private val target = MutableStateFlow<ChartTarget?>(null)
@@ -188,12 +186,8 @@ class Chart(
         }
     }
 
-    private suspend fun fetch(target: ChartTarget, count: Int, before: String? = null): Page {
-        val page = toss.candles(target.symbol, target.interval.code, count, before)
-        val bars = page.candles.map { it.toBar(target.interval, target.country) }.distinctBy { it.key }
-        // 다음 위치가 요청한 위치 그대로면 더 받을 것이 없다.
-        return Page(bars.sortedBy { it.key }, page.nextBefore.takeUnless { it == before })
-    }
+    private suspend fun fetch(target: ChartTarget, count: Int, before: String? = null): BarPage =
+        toss.bars(target.symbol, target.country, target.interval, count, before)
 
     private companion object {
         const val RECENT_CANDLES = 5

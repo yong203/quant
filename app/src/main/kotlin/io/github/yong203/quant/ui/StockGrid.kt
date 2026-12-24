@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -29,9 +30,47 @@ import io.github.yong203.quant.toss.Holdings
 
 val CARD_GAP = 4.dp
 
-/** 종목을 같은 크기의 칸에 놓고, 길게 눌러 끌면 순서를 바꾸는 격자. */
+/**
+ * 종목을 같은 크기의 칸에 놓는 격자. 순서가 바뀌면 칸을 천천히 옮긴다.
+ *
+ * @param lifted 들려 있는 종목의 모양. 들려 있지 않으면 null.
+ */
 @Composable
 fun StockGrid(
+    stocks: List<Stock>,
+    grid: LazyGridState,
+    columns: Int,
+    height: Dp,
+    modifier: Modifier = Modifier,
+    lifted: (String) -> Modifier? = { null },
+    cell: @Composable (Stock, Modifier) -> Unit,
+) {
+    // 칸의 크기는 바로 바뀌므로, 자리만 천천히 옮기면 칸이 겹친다. 크기가 바뀐 배치에서는 자리도 바로 바꾼다.
+    val layout = columns to height
+    var placed by remember { mutableStateOf(layout) }
+    LaunchedEffect(layout) {
+        withFrameNanos {}
+        placed = layout
+    }
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(columns),
+        modifier = modifier.fillMaxSize(),
+        state = grid,
+        contentPadding = PaddingValues(CARD_GAP),
+        horizontalArrangement = Arrangement.spacedBy(CARD_GAP),
+        verticalArrangement = Arrangement.spacedBy(CARD_GAP),
+    ) {
+        items(stocks, key = { it.symbol }) { stock ->
+            val place = lifted(stock.symbol)
+                ?: if (placed == layout) Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null) else Modifier
+            cell(stock, place.height(height))
+        }
+    }
+}
+
+/** 길게 눌러 끌면 순서를 바꾸는 격자. */
+@Composable
+fun DraggableStockGrid(
     stocks: List<Stock>,
     order: CardOrder,
     onOrderChange: (CardOrder) -> Unit,
@@ -42,31 +81,17 @@ fun StockGrid(
     val grid = rememberLazyGridState()
     val drag = rememberStockDrag(grid)
     val colors = MaterialTheme.colorScheme
-    val shown = drag.arranged(stocks, order, onOrderChange)
-    // 칸의 크기는 바로 바뀌므로, 자리만 천천히 옮기면 칸이 겹친다. 크기가 바뀐 배치에서는 자리도 바로 바꾼다.
-    val layout = columns to height
-    var placed by remember { mutableStateOf(layout) }
-    LaunchedEffect(layout) {
-        withFrameNanos {}
-        placed = layout
-    }
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(columns),
-        modifier = Modifier.fillMaxSize().stockDrag(drag),
-        state = grid,
-        contentPadding = PaddingValues(CARD_GAP),
-        horizontalArrangement = Arrangement.spacedBy(CARD_GAP),
-        verticalArrangement = Arrangement.spacedBy(CARD_GAP),
-    ) {
-        items(shown, key = { it.symbol }) { stock ->
-            val modifier = when {
-                drag.isLifted(stock.symbol) -> Modifier.lifted(drag, stock.symbol, colors.surfaceVariant, colors.outline)
-                placed == layout -> Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)
-                else -> Modifier
-            }
-            cell(stock, modifier.height(height))
-        }
-    }
+    StockGrid(
+        stocks = drag.arranged(stocks, order, onOrderChange),
+        grid = grid,
+        columns = columns,
+        height = height,
+        modifier = Modifier.stockDrag(drag),
+        lifted = { symbol ->
+            if (drag.isLifted(symbol)) Modifier.lifted(drag, symbol, colors.surfaceVariant, colors.outline) else null
+        },
+        cell = cell,
+    )
 }
 
 /** 종목이 하나도 없을 때 격자 대신 보이는 안내. */

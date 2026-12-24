@@ -112,7 +112,7 @@ fun CardsPanel(
             } else {
                 summaryCardHeight(hasProfit = stocks.any { it.symbol in held })
             }
-            StockGrid(stocks, order, onOrderChange, view.cardsPerRow, height) { stock, modifier ->
+            DraggableStockGrid(stocks, order, onOrderChange, view.cardsPerRow, height) { stock, modifier ->
                 StockCard(
                     stock = stock,
                     item = held[stock.symbol],

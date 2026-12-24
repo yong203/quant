@@ -53,10 +53,20 @@ sealed interface Connection {
 }
 
 /**
- * @property changeRate 전일 종가 대비 소수 비율. 아직 계산하지 못했으면 null.
+ * @property previousClose 등락률의 기준인 전 거래일 종가. 아직 받지 못했거나 없으면 null.
+ * @property time 체결 시각. 서버가 주지 않으면 시세를 받은 때다.
  * @property day 시세가 속한 거래일. 달력이 없어 알 수 없으면 null.
  */
-data class Quote(val price: BigDecimal, val changeRate: BigDecimal?, val realtime: Boolean, val day: LocalDate?)
+data class Quote(
+    val price: BigDecimal,
+    val previousClose: BigDecimal?,
+    val realtime: Boolean,
+    val time: Instant,
+    val day: LocalDate?,
+) {
+    /** 전 거래일 종가 대비 소수 비율. */
+    val changeRate: BigDecimal? = previousClose?.let { changeRate(price, it) }
+}
 
 data class IndexQuote(val name: String, val price: BigDecimal, val changeRate: BigDecimal?)
 
@@ -103,12 +113,14 @@ class Monitor(
 
     val histories = Histories(toss, tracked, ::today)
 
+    val dayCharts = DayCharts(toss, tracked, ::quoteDay, { country, at -> tradingDay(_calendars.value, country, at) }, now)
+
     val quotes: Flow<Map<String, Quote>> =
         combine(ticks, bases, calendars, tracked, stream.rejected) { ticks, bases, calendars, tracked, rejected ->
             ticks.mapValues { (symbol, tick) ->
                 val day = tradingDay(calendars, tracked[symbol], tick.asOf)
                 val close = bases[symbol]?.takeIf { it.day == day }?.close
-                Quote(tick.price, close?.let { changeRate(tick.price, it) }, symbol !in rejected, day)
+                Quote(tick.price, close, symbol !in rejected, tick.asOf, day)
             }
         }.conflate().flowOn(Dispatchers.Default)
 
@@ -144,6 +156,7 @@ class Monitor(
                 launch { followConnection() }
                 launch { chart.run() }
                 launch { histories.run() }
+                launch { dayCharts.run() }
                 launch { loadBases() }
                 launch { pollCalendar(Country.KR) { MarketCalendar.kr(toss.krCalendar()) } }
                 launch { pollCalendar(Country.US) { MarketCalendar.us(toss.usCalendar()) } }
@@ -224,6 +237,7 @@ class Monitor(
             if (known != null && trade.time < known) old else old + (trade.symbol to Tick(trade.price, trade.time, trade.time))
         }
         chart.onTrade(trade)
+        dayCharts.onTrade(trade)
     }
 
     /** 거래일이 바뀌거나 종목이 늘면 등락률 기준인 전일 종가를 받는다. */
@@ -273,6 +287,14 @@ class Monitor(
         val at = now()
         val calendar = _calendars.value.getValue(country).value?.takeIf { it.covers(at) } ?: return null
         val day = calendar.tradingDay(at)
+        return DayState(day, calendar.isFinished(day, at))
+    }
+
+    /** [symbol]의 시세가 속한 거래일. 시세나 달력이 없으면 null. */
+    private fun quoteDay(symbol: String, country: Country): DayState? {
+        val at = now()
+        val calendar = _calendars.value.getValue(country).value?.takeIf { it.covers(at) } ?: return null
+        val day = calendar.tradingDay(ticks.value[symbol]?.asOf ?: return null)
         return DayState(day, calendar.isFinished(day, at))
     }
 

@@ -116,7 +116,9 @@ class MonitorTest {
         live()
         assertRate("0.0055866", quote("005930"))
         trade("73032", "2026-03-25T10:00:00+09:00")
-        assertRate("0.02", quote("005930") { it.price == BigDecimal("73032") })
+        val traded = quote("005930") { it.price == BigDecimal("73032") }
+        assertRate("0.02", traded)
+        assertEquals(Instant.parse("2026-03-25T01:00:00Z"), traded.time)
         // 26일이 되면 25일 종가가 기준이다.
         trade("49999.5", "2026-03-26T08:00:01+09:00")
         assertRate("-0.5", quote("005930") { it.price == BigDecimal("49999.5") && it.changeRate != null })
@@ -319,24 +321,26 @@ class MonitorTest {
     }
 
     @Test
-    fun `시세 화면에서는 등락률의 기준 종가만 받고 일별 기록과 차트는 조회하지 않는다`() = running {
-        val counts = CopyOnWriteArrayList<String?>()
+    fun `시세 화면에서는 등락률의 기준 종가와 당일 1분봉만 받고, 다른 화면에서는 당일 1분봉을 받지 않는다`() = running {
+        val asked = CopyOnWriteArrayList<String>()
         val reply = server.replies.getValue("/api/v1/candles")
         server.replies["/api/v1/candles"] = { request ->
-            counts += request.url.queryParameter("count")
+            asked += "${request.url.queryParameter("interval")} ${request.url.queryParameter("count")}"
             reply(request)
         }
         val target = ChartTarget("005930", Country.KR, ChartInterval.DAY)
         monitor.show(Screen.QUOTES, CardView(), target)
         live()
         assertRate("0.05", quote("AAPL"))
-        delay(300)
-        assertEquals(setOf("3"), counts.toSet())
+        eventually { monitor.dayCharts.state.value.values.count { it.fresh } == 2 }
+        assertEquals(setOf("1d 3", "1m 200"), asked.toSet())
+        assertEquals(quote("AAPL").day, monitor.dayCharts.state.value.getValue("AAPL").day)
         assertTrue(server.requests.none { it.endsWith("/investor-trading") })
 
         monitor.show(Screen.CARDS, CardView(), target)
         eventually { server.requests.any { it.endsWith("/investor-trading") } }
         assertNull(monitor.chart.state.value.target)
+        eventually { monitor.dayCharts.state.value.values.none { it.fresh } }
         monitor.show(Screen.DETAIL, CardView(), target)
         eventually { monitor.chart.state.value.target == target }
     }

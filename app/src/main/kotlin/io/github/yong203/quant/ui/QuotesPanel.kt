@@ -1,7 +1,10 @@
 package io.github.yong203.quant.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -11,13 +14,22 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.TextStyle
@@ -28,17 +40,28 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.times
-import io.github.yong203.quant.monitor.CardOrder
+import io.github.yong203.quant.monitor.DayChart
 import io.github.yong203.quant.monitor.Feed
 import io.github.yong203.quant.monitor.MarketStatus
 import io.github.yong203.quant.monitor.Quote
+import io.github.yong203.quant.monitor.RateOrder
 import io.github.yong203.quant.monitor.Stock
 import io.github.yong203.quant.toss.Country
 import io.github.yong203.quant.toss.Holdings
 import kotlin.math.roundToInt
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
+import kotlinx.coroutines.delay
 
 /** 줄 높이에서 기준선까지의 비율. */
 private const val BASELINE = 0.8f
+
+/** 차트가 칸의 위아래에서 떨어진 거리. */
+private val CHART_GAP = 6.dp
+
+/** 만지지 않아도 자리를 다시 정할 때가 됐는지 보는 간격. */
+private val ORDER_CHECK = 1.seconds
 
 /**
  * 시세 화면의 칸 크기. 종목이 많아지면 한 단계씩 작아지고, [SMALL]에도 다 들어가지 않으면 스크롤한다.
@@ -46,9 +69,9 @@ private const val BASELINE = 0.8f
  * @property rate 등락률의 너비. 자릿수가 바뀌어도 가격의 자리가 그대로다.
  */
 enum class QuoteSize(val columns: Int, val rows: Int, val minHeight: Dp, val style: QuoteStyle, val rate: Dp, val padding: Dp) {
-    LARGE(2, 3, 160.dp, QUOTE_LARGE, 200.dp, 20.dp),
-    MEDIUM(3, 5, 104.dp, QUOTE_MEDIUM, 128.dp, 14.dp),
-    SMALL(4, 8, 72.dp, QUOTE_SMALL, 92.dp, 12.dp);
+    LARGE(2, 3, 180.dp, QUOTE_LARGE, 200.dp, 20.dp),
+    MEDIUM(3, 5, 112.dp, QUOTE_MEDIUM, 128.dp, 14.dp),
+    SMALL(4, 6, 96.dp, QUOTE_SMALL, 92.dp, 12.dp);
 
     val capacity get() = columns * rows
 
@@ -57,14 +80,13 @@ enum class QuoteSize(val columns: Int, val rows: Int, val minHeight: Dp, val sty
     }
 }
 
-/** 보유·관심 종목의 현재가와 등락률만 크게 모아 보는 화면. */
+/** 보유·관심 종목의 현재가와 등락률, 당일 차트만 등락률이 높은 것부터 모아 보는 화면. */
 @Composable
 fun QuotesPanel(
     stocks: List<Stock>,
-    order: CardOrder,
-    onOrderChange: (CardOrder) -> Unit,
     holdings: Feed<Holdings>,
     quotes: Map<String, Quote>,
+    charts: Map<String, DayChart>,
     markets: Map<Country, Feed<MarketStatus>>,
     live: Boolean,
     onOpen: (String) -> Unit,
@@ -72,17 +94,25 @@ fun QuotesPanel(
 ) {
     val held = holdings.value?.items.orEmpty().associateBy { it.symbol }
     val size = QuoteSize.of(stocks.size)
+    val grid = rememberLazyGridState()
+    var touched by remember { mutableStateOf(false) }
+    val shown = arrangedByRate(stocks, quotes, held = touched || grid.isScrollInProgress)
+    DisposableEffect(shown.map { it.symbol }) {
+        grid.keepScroll()
+        onDispose {}
+    }
     Column(Modifier.fillMaxSize()) {
         HoldingsError(holdings)
         if (stocks.isEmpty()) EmptyGrid(onOpenStocks)
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val height = ((maxHeight - (size.rows + 1) * CARD_GAP) / size.rows).coerceAtLeast(size.minHeight)
-            StockGrid(stocks, order, onOrderChange, size.columns, height) { stock, modifier ->
+            StockGrid(shown, grid, size.columns, height, Modifier.onTouch { touched = it }) { stock, modifier ->
                 QuoteCell(
                     stock = stock,
                     item = held[stock.symbol],
                     itemFresh = holdings.fresh,
                     quote = quotes[stock.symbol],
+                    chart = charts[stock.symbol],
                     live = live,
                     market = markets[stock.country] ?: Feed(),
                     size = size,
@@ -94,11 +124,40 @@ fun QuotesPanel(
 }
 
 @Composable
+private fun arrangedByRate(stocks: List<Stock>, quotes: Map<String, Quote>, held: Boolean): List<Stock> {
+    val order = remember { RateOrder() }
+    val start = remember { TimeSource.Monotonic.markNow() }
+    val now by produceState(Duration.ZERO) {
+        while (true) {
+            delay(ORDER_CHECK)
+            value = start.elapsedNow()
+        }
+    }
+    return remember(stocks, quotes, held, now) { order.arrange(stocks, quotes.mapValues { it.value.changeRate }, now, held) }
+}
+
+/** 손가락이 닿아 있는 동안을 알린다. 안의 단추와 스크롤에는 영향이 없다. */
+private fun Modifier.onTouch(change: (Boolean) -> Unit) = pointerInput(Unit) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        change(true)
+        try {
+            do {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+            } while (event.changes.any { it.pressed })
+        } finally {
+            change(false)
+        }
+    }
+}
+
+@Composable
 private fun QuoteCell(
     stock: Stock,
     item: Holdings.Item?,
     itemFresh: Boolean,
     quote: Quote?,
+    chart: DayChart?,
     live: Boolean,
     market: Feed<MarketStatus>,
     size: QuoteSize,
@@ -110,16 +169,15 @@ private fun QuoteCell(
     val price = quote?.price ?: item?.lastPrice
     val fresh = if (quote != null) live && quote.realtime else itemFresh
     Column(
-        modifier.fillMaxWidth().border(1.dp, colors.outlineVariant, MaterialTheme.shapes.small).padding(horizontal = size.padding),
-        verticalArrangement = Arrangement.SpaceEvenly,
+        // 자리를 옮기는 칸이 다른 칸 위를 지나가도 글자가 겹쳐 보이지 않게 바탕을 칠한다.
+        modifier.fillMaxWidth().background(colors.surface).border(1.dp, colors.outlineVariant, MaterialTheme.shapes.small)
+            .padding(horizontal = size.padding, vertical = CHART_GAP),
     ) {
-        Column {
-            FittedText(stock.name, style.name, Modifier.fillMaxWidth())
-            Row(Modifier.fixedLine(style.detail), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                Text(stock.symbol, style = style.detail, color = colors.onSurfaceVariant)
-                Box(Modifier.dimmedUnless(market.fresh)) { MarketLabel(market.value, style.detail, quiet = true) }
-                if (quote?.realtime == false) Text("실시간 아님", style = style.detail, color = colors.error, maxLines = 1)
-            }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            FittedText(stock.name, style.name, Modifier.weight(1f))
+            if (quote?.realtime == false) Text("실시간 아님", style = style.detail, color = colors.error, maxLines = 1)
+            Text(stock.symbol, style = style.detail, color = colors.onSurfaceVariant, maxLines = 1)
+            Box(Modifier.dimmedUnless(market.fresh)) { MarketLabel(market.value, style.detail, quiet = true) }
         }
         // 가격과 등락률의 오른쪽 끝을 고정해 모든 칸에서 같은 자리에 둔다.
         Row(Modifier.dimmedUnless(fresh)) {
@@ -136,6 +194,17 @@ private fun QuoteCell(
                 textAlign = TextAlign.End,
                 maxLines = 1,
                 style = style.rate,
+            )
+        }
+        // 받지 못했거나 시세와 다른 거래일의 봉이면 자리를 비워 둔다.
+        if (quote != null && chart != null && chart.confirmed != null && chart.day == quote.day) {
+            Sparkline(
+                bars = remember(chart, quote.time) { chart.barsUntil(quote.time) },
+                price = quote.price.toDouble(),
+                base = quote.previousClose?.toDouble(),
+                color = signColor(quote.changeRate),
+                baseColor = colors.outline,
+                modifier = Modifier.fillMaxWidth().weight(1f).padding(top = CHART_GAP).dimmedUnless(fresh && chart.fresh),
             )
         }
     }

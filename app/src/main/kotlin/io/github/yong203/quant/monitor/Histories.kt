@@ -190,8 +190,8 @@ class Histories(
             recent.any { bar -> closes[bar.key]?.let { it.compareTo(bar.close) != 0 } == true }
         },
     ) { count, before ->
-        val page = toss.candles(symbol, ChartInterval.DAY.code, count.coerceAtMost(TossClient.MAX_CANDLES), before)
-        page(page.candles.map { it.toBar(ChartInterval.DAY, country) }, page.nextBefore, before)
+        toss.bars(symbol, country, ChartInterval.DAY, count.coerceAtMost(TossClient.MAX_CANDLES), before)
+            .let { Page(it.bars, it.older) }
     }
 
     private fun trendLoader(symbol: String, source: Source, day: DayState) = Loader<TrendDay> { count, until ->

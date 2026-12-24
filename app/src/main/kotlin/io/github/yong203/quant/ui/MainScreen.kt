@@ -260,11 +260,15 @@ private fun Panels(
         monitor.show(screen, cardView, stock?.let { ChartTarget(it.symbol, it.country, interval) })
     }
     DisposableEffect(Unit) {
-        onDispose { monitor.histories.show(emptyList()) }
+        onDispose {
+            monitor.histories.show(emptyList())
+            monitor.dayCharts.show(false)
+        }
     }
 
     if (screen == Screen.QUOTES) {
-        QuotesPanel(stocks, cardOrder, onCardOrderChange, holdings, quotes, markets, live, onOpenStock, onOpenStocks)
+        val charts by monitor.dayCharts.state.collectAsState()
+        QuotesPanel(stocks, holdings, quotes, charts, markets, live, onOpenStock, onOpenStocks)
         return
     }
     if (screen == Screen.CARDS) {

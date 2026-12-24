@@ -24,5 +24,6 @@ data class Route(val screen: Screen, val from: Screen? = null) {
 /** [screen]에 보이는 것만 조회한다. */
 fun Monitor.show(screen: Screen, cardView: CardView, target: ChartTarget?) {
     chart.select(target.takeIf { screen == Screen.DETAIL })
+    dayCharts.show(screen == Screen.QUOTES)
     histories.show(if (screen == Screen.CARDS && cardView.hasGauges) cardView.measures.flatMap(cardView::sources) else emptyList())
 }
