@@ -29,6 +29,7 @@ import kotlinx.coroutines.sync.withLock
  * @property bars 오래된 순서. [day]의 것만 있다.
  * @property confirmed REST로 받은 가장 최신 봉. 아직 받지 못했거나 그날의 봉이 없으면 null.
  * @property older 그날의 더 오래된 봉을 받을 때 쓸 값. 첫 체결까지 받았으면 null.
+ * @property ended 다음 거래일의 봉이 나와 [day]에 새로 생길 봉이 없는지.
  * @property fresh 최신 봉을 계속 다시 조회하고 있는지.
  */
 class DayChart(
@@ -36,10 +37,11 @@ class DayChart(
     val bars: List<Bar> = emptyList(),
     val confirmed: Long? = null,
     val older: String? = null,
+    val ended: Boolean = false,
     val fresh: Boolean = false,
 ) {
     fun with(bars: List<Bar> = this.bars, older: String? = this.older, fresh: Boolean = this.fresh) =
-        DayChart(day, bars, confirmed, older, fresh)
+        DayChart(day, bars, confirmed, older, ended, fresh)
 
     /** [time]의 체결이 속한 봉까지. 현재가가 멈춘 종목에 그보다 새로운 봉을 섞지 않는다. */
     fun barsUntil(time: Instant): List<Bar> = bars.subList(0, bars.positionOf(minuteKey(time) + 1))
@@ -157,18 +159,26 @@ class DayCharts(
     /**
      * 처음이면 최근 한 묶음만 받아 바로 보이고, 그 뒤에는 마지막으로 받은 봉과 이어질 때까지 받아 한 번에 합친다.
      * 오래 비어 여러 묶음을 받는 동안에는 갖고 있던 봉을 그대로 둔다.
+     * 현재가가 지난 거래일에 멈췄으면 그 뒤 거래일의 봉을 지나 [day]의 봉이 나올 때까지 받고, 그 뒤로는 다시 받지 않는다.
      */
     private suspend fun loadRecent(symbol: String, country: Country, day: LocalDate) {
-        val confirmed = known(symbol, day)?.confirmed
+        val known = known(symbol, day)
+        if (known?.ended == true) {
+            edit(symbol, day) { it.with(fresh = true) }
+            return
+        }
+        val confirmed = known?.confirmed
         // 마지막으로 받은 봉은 받을 때 진행 중이었으므로 다시 받는다.
         val count = if (confirmed == null) TossClient.MAX_CANDLES.toLong() else minuteKey(now()) - confirmed + 1 + SPARE_BARS
         var page = fetch(symbol, country, count.coerceIn(1L + SPARE_BARS, TossClient.MAX_CANDLES.toLong()).toInt())
         var bars = page.of(day, country)
         var older = page.olderIn(day, country)
-        while (confirmed != null && older != null && page.bars.first().key > confirmed) {
+        var ended = page.reachesPast(day, country)
+        while (older != null && (if (confirmed == null) bars.isEmpty() else page.bars.first().key > confirmed)) {
             page = fetch(symbol, country, TossClient.MAX_CANDLES, older)
             bars = prependBars(page.of(day, country), bars)
             older = page.olderIn(day, country)
+            ended = ended || page.reachesPast(day, country)
         }
         edit(symbol, day) { old ->
             DayChart(
@@ -176,6 +186,7 @@ class DayCharts(
                 bars = mergeBars(old.bars, bars.keepingTrades(old.bars)),
                 confirmed = bars.lastOrNull()?.key ?: confirmed,
                 older = if (confirmed == null) older else old.older,
+                ended = ended,
                 fresh = true,
             )
         }
@@ -204,9 +215,13 @@ class DayCharts(
 
     private fun BarPage.of(day: LocalDate, country: Country) = bars.filter { tradingDay(country, it.minuteStart()) == day }
 
-    /** 전 거래일의 봉까지 받았으면 그날의 첫 체결까지 받은 것이다. */
-    private fun BarPage.olderIn(day: LocalDate, country: Country) =
-        older.takeIf { bars.isNotEmpty() && bars.all { tradingDay(country, it.minuteStart()) == day } }
+    /** 전 거래일의 봉까지 받았으면 [day]의 첫 체결까지 받은 것이다. 다음 거래일의 봉만 있으면 [day]의 봉은 더 앞에 있다. */
+    private fun BarPage.olderIn(day: LocalDate, country: Country) = older.takeIf {
+        bars.isNotEmpty() && bars.all { bar -> tradingDay(country, bar.minuteStart()).let { it != null && it >= day } }
+    }
+
+    private fun BarPage.reachesPast(day: LocalDate, country: Country) =
+        bars.any { bar -> tradingDay(country, bar.minuteStart()).let { it != null && it > day } }
 
     private companion object {
         /** 조회하는 사이 분이 넘어가거나 기기 시계가 조금 느려도 한 번에 이어지게 더 받는 봉 수. */

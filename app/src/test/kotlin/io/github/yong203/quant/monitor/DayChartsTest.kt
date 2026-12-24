@@ -223,6 +223,45 @@ class DayChartsTest {
     }
 
     @Test
+    fun `현재가가 전날에 멈췄으면 새 거래일의 봉을 지나 전날 전체를 받고, 그 뒤로는 다시 받지 않는다`() {
+        day = DayState(today, finished = true)
+        for ((newer, calls) in listOf(10 to 3, 250 to 4, 600 to 6)) {
+            asked.clear()
+            data = minutes("2026-03-24T08:01", 720) + minutes("2026-03-25T08:01", 450) + minutes("2026-03-26T08:01", newer)
+            running(charts(refresh = 50.milliseconds)) { charts ->
+                eventually("$newer") { charts.of("005930")?.let { it.bars.size == 450 && it.older == null } == true }
+                assertEquals(at("2026-03-25T08:01").toEpochSecond() / 60, charts.of("005930")!!.bars.first().key)
+                assertTrue(charts.of("005930")!!.fresh)
+                delay(300)
+                assertEquals(calls, asked.size)
+
+                charts.show(false)
+                eventually { !charts.of("005930")!!.fresh }
+                charts.show(true)
+                eventually { charts.of("005930")!!.fresh }
+                assertEquals(calls, asked.size)
+            }
+        }
+    }
+
+    @Test
+    fun `받던 중에 거래일이 넘어가도 전날의 빈 구간을 채우고 끝낸다`() {
+        data = minutes("2026-03-25T08:01", 300)
+        now = at("2026-03-25T13:00").toInstant()
+        running(charts(refresh = 50.milliseconds)) { charts ->
+            eventually { charts.of("005930")?.let { it.bars.size == 300 && it.older == null } == true }
+            val sizes = sizes(charts) {
+                data = minutes("2026-03-25T08:01", 450) + minutes("2026-03-26T08:01", 250)
+                eventually { charts.of("005930")!!.bars.size == 450 }
+            }
+            assertEquals(listOf(300, 450), sizes)
+            val done = asked.size
+            delay(300)
+            assertEquals(done, asked.size)
+        }
+    }
+
+    @Test
     fun `거래일을 모르거나 그날의 봉이 없으면 비워 둔다`() {
         day = null
         data = minutes("2026-03-24T08:01", 10)
@@ -246,6 +285,7 @@ class DayChartsTest {
         now = { now },
         spacing = spacing,
         openRefresh = refresh,
+        closedRefresh = refresh,
         idle = 20.milliseconds,
     )
 
