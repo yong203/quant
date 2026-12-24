@@ -13,6 +13,7 @@ import io.github.yong203.quant.toss.TossException
 import io.github.yong203.quant.toss.TradeStream
 import java.math.BigDecimal
 import java.time.Instant
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -314,6 +315,29 @@ class MonitorTest {
             server.replies["/api/v1/accounts"] = accounts
             eventually { monitor.holdings.value.fresh && monitor.holdings.value.error == null }
         }
+    }
+
+    @Test
+    fun `시세 화면에서는 등락률의 기준 종가만 받고 일별 기록과 차트는 조회하지 않는다`() = running {
+        val counts = CopyOnWriteArrayList<String?>()
+        val reply = server.replies.getValue("/api/v1/candles")
+        server.replies["/api/v1/candles"] = { request ->
+            counts += request.url.queryParameter("count")
+            reply(request)
+        }
+        val target = ChartTarget("005930", Country.KR, ChartInterval.DAY)
+        monitor.show(Screen.QUOTES, CardView(), target)
+        live()
+        assertRate("0.05", quote("AAPL"))
+        delay(300)
+        assertEquals(setOf("3"), counts.toSet())
+        assertTrue(server.requests.none { it.endsWith("/investor-trading") })
+
+        monitor.show(Screen.CARDS, CardView(), target)
+        eventually { server.requests.any { it.endsWith("/investor-trading") } }
+        assertNull(monitor.chart.state.value.target)
+        monitor.show(Screen.DETAIL, CardView(), target)
+        eventually { monitor.chart.state.value.target == target }
     }
 
     private fun running(check: suspend () -> Unit) = runBlocking {

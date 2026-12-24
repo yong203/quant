@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -28,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.yong203.quant.monitor.CardOrder
 import io.github.yong203.quant.monitor.CardView
@@ -37,8 +37,10 @@ import io.github.yong203.quant.monitor.Connection
 import io.github.yong203.quant.monitor.Feed
 import io.github.yong203.quant.monitor.MarketStatus
 import io.github.yong203.quant.monitor.Monitor
+import io.github.yong203.quant.monitor.Screen
 import io.github.yong203.quant.monitor.StockCatalog
 import io.github.yong203.quant.monitor.Watchlist
+import io.github.yong203.quant.monitor.show
 import io.github.yong203.quant.monitor.shownStocks
 import io.github.yong203.quant.toss.Country
 import io.github.yong203.quant.toss.Holdings
@@ -52,9 +54,9 @@ fun MainScreen(
     monitor: Monitor,
     watchlist: Watchlist,
     catalog: StockCatalog,
-    cardsOpen: Boolean,
-    onCardsOpenChange: (Boolean) -> Unit,
-    onOpenCard: (String) -> Unit,
+    screen: Screen,
+    onScreenChange: (Screen) -> Unit,
+    onOpenStock: (String) -> Unit,
     cardView: CardView,
     onCardViewChange: (CardView) -> Unit,
     cardOrder: CardOrder,
@@ -82,8 +84,8 @@ fun MainScreen(
     var stocksOpen by rememberSaveable { mutableStateOf(false) }
     Box(modifier) {
         Column {
-            TopBar(monitor, connection, markets, cardsOpen, onCardsOpenChange) {
-                if (cardsOpen && blocked == null) {
+            TopBar(monitor, connection, markets, screen, onScreenChange) {
+                if (screen == Screen.CARDS && blocked == null) {
                     TextAction("종목", { stocksOpen = true })
                     CardViewMenu(cardView, onCardViewChange)
                 }
@@ -98,8 +100,8 @@ fun MainScreen(
                     holdings = holdings,
                     live = connection == Connection.Live,
                     markets = markets,
-                    cardsOpen = cardsOpen,
-                    onOpenCard = onOpenCard,
+                    screen = screen,
+                    onOpenStock = onOpenStock,
                     onOpenStocks = { stocksOpen = true },
                     cardView = cardView,
                     cardOrder = cardOrder,
@@ -118,7 +120,7 @@ fun MainScreen(
                 }
             }
         }
-        if (stocksOpen && cardsOpen && blocked == null) {
+        if (stocksOpen && screen == Screen.CARDS && blocked == null) {
             StocksWindow(watchlist, catalog, holdings.value, cardOrder, onCardOrderChange, onClose = { stocksOpen = false })
         }
     }
@@ -141,8 +143,8 @@ private fun TopBar(
     monitor: Monitor,
     connection: Connection,
     markets: Map<Country, Feed<MarketStatus>>,
-    cardsOpen: Boolean,
-    onCardsOpenChange: (Boolean) -> Unit,
+    screen: Screen,
+    onScreenChange: (Screen) -> Unit,
     actions: @Composable () -> Unit,
 ) {
     val indices by monitor.indices.collectAsState()
@@ -153,8 +155,7 @@ private fun TopBar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row {
-            Choice("카드", cardsOpen) { onCardsOpenChange(true) }
-            Choice("상세", !cardsOpen) { onCardsOpenChange(false) }
+            for (choice in Screen.entries) Choice(choice.title, choice == screen) { onScreenChange(choice) }
         }
         indices.value.orEmpty().forEach { index ->
             BarItem(index.name, formatPoint(index.price), indices.fresh) {
@@ -171,8 +172,7 @@ private fun TopBar(
                 MarketLabel(market.value, MaterialTheme.typography.bodyMedium)
             }
         }
-        Spacer(Modifier.weight(1f))
-        ConnectionLabel(connection)
+        ConnectionLabel(connection, Modifier.weight(1f))
         Row { actions() }
     }
 }
@@ -187,7 +187,7 @@ private fun BarItem(label: String, value: String, fresh: Boolean, extra: @Compos
 }
 
 @Composable
-private fun ConnectionLabel(connection: Connection) {
+private fun ConnectionLabel(connection: Connection, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
     val (text, color) = when (connection) {
         Connection.Live -> "실시간" to LIVE
@@ -197,9 +197,9 @@ private fun ConnectionLabel(connection: Connection) {
         is Connection.Refused -> "실시간 구독 실패 (${connection.code})" to colors.error
         is Connection.Blocked -> "멈춤" to colors.error
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier, Arrangement.spacedBy(8.dp, Alignment.End), Alignment.CenterVertically) {
         Box(Modifier.size(6.dp).background(color, CircleShape))
-        Text(text, color = color)
+        Text(text, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -217,8 +217,8 @@ private fun Panels(
     holdings: Feed<Holdings>,
     live: Boolean,
     markets: Map<Country, Feed<MarketStatus>>,
-    cardsOpen: Boolean,
-    onOpenCard: (String) -> Unit,
+    screen: Screen,
+    onOpenStock: (String) -> Unit,
     onOpenStocks: () -> Unit,
     cardView: CardView,
     cardOrder: CardOrder,
@@ -241,17 +241,18 @@ private fun Panels(
     }
     // 보유 종목은 조회가 끝나야 목록에 들어오므로, 고른 종목이 아직 없어도 저장한 값을 지우지 않는다.
     val stock = stocks.find { it.symbol == selected }
-    // 보이지 않는 화면의 조회는 멈춘다.
-    LaunchedEffect(cardsOpen, stock?.symbol, stock?.country, interval) {
-        monitor.chart.select(stock?.takeUnless { cardsOpen }?.let { ChartTarget(it.symbol, it.country, interval) })
+    LaunchedEffect(screen, cardView, stock?.symbol, stock?.country, interval) {
+        monitor.show(screen, cardView, stock?.let { ChartTarget(it.symbol, it.country, interval) })
     }
-    val measures = if (cardsOpen && cardView.hasGauges) cardView.measures else emptyList()
-    LaunchedEffect(measures) { monitor.histories.show(measures) }
     DisposableEffect(Unit) {
         onDispose { monitor.histories.show(emptyList()) }
     }
 
-    if (cardsOpen) {
+    if (screen == Screen.QUOTES) {
+        QuotesPanel(stocks, cardOrder, onCardOrderChange, holdings, quotes, markets, live, onOpenStock)
+        return
+    }
+    if (screen == Screen.CARDS) {
         val histories by monitor.histories.state.collectAsState()
         // 기록을 새로 받지 못해도 거래일이 바뀐 것을 알아야 한다.
         val today by produceState(monitor.tradingDays()) {
@@ -271,7 +272,7 @@ private fun Panels(
             today = today,
             live = live,
             view = cardView,
-            onOpen = onOpenCard,
+            onOpen = onOpenStock,
             onOpenStocks = onOpenStocks,
         )
         return

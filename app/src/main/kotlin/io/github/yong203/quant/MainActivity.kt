@@ -27,6 +27,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import io.github.yong203.quant.monitor.Route
+import io.github.yong203.quant.monitor.Screen
 import io.github.yong203.quant.ui.GuideScreen
 import io.github.yong203.quant.ui.MainScreen
 import io.github.yong203.quant.ui.QuantTheme
@@ -47,7 +49,7 @@ class MainActivity : ComponentActivity() {
             repeatOnLifecycle(Lifecycle.State.STARTED) { app.monitor.run() }
         }
         setContent {
-            val cardsOpen by settings.cardsOpen.collectAsState()
+            val screen by settings.screen.collectAsState()
             val cardView by settings.cardView.collectAsState()
             val cardOrder by settings.cardOrder.collectAsState()
             val listOpen by settings.listOpen.collectAsState()
@@ -58,13 +60,13 @@ class MainActivity : ComponentActivity() {
 
             var showSettings by rememberSaveable { mutableStateOf(false) }
             var showGuide by rememberSaveable { mutableStateOf(false) }
-            // 카드를 눌러 들어온 상세 화면에서만 뒤로 가기가 카드 화면으로 돌아간다.
-            var openedFromCard by rememberSaveable { mutableStateOf(false) }
-            val changeCardsOpen = { open: Boolean ->
-                openedFromCard = false
-                settings.setCardsOpen(open)
+            var from by rememberSaveable { mutableStateOf<Screen?>(null) }
+            val route = Route(screen, from)
+            val go = { next: Route ->
+                from = next.from
+                settings.setScreen(next.screen)
             }
-            BackHandler(enabled = openedFromCard && !cardsOpen) { changeCardsOpen(true) }
+            BackHandler(enabled = route.from != null) { route.back()?.let(go) }
             BackHandler(enabled = showSettings) { showSettings = false }
             BackHandler(enabled = showGuide) { showGuide = false }
 
@@ -86,12 +88,11 @@ class MainActivity : ComponentActivity() {
                             monitor = app.monitor,
                             watchlist = app.watchlist,
                             catalog = app.catalog,
-                            cardsOpen = cardsOpen,
-                            onCardsOpenChange = changeCardsOpen,
-                            onOpenCard = { symbol ->
+                            screen = screen,
+                            onScreenChange = { go(Route(it)) },
+                            onOpenStock = { symbol ->
                                 settings.setSelectedStock(symbol)
-                                settings.setCardsOpen(false)
-                                openedFromCard = true
+                                go(route.openStock())
                             },
                             cardView = cardView,
                             onCardViewChange = settings::setCardView,

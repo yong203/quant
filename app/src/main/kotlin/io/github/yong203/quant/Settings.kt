@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.core.content.edit
 import io.github.yong203.quant.monitor.CardOrder
 import io.github.yong203.quant.monitor.CardView
+import io.github.yong203.quant.monitor.Screen
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -12,7 +13,7 @@ class Settings(context: Context) {
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
     private val _keepScreenOn = MutableStateFlow(prefs.getBoolean(KEEP_SCREEN_ON, true))
     private val _listOpen = MutableStateFlow(prefs.getBoolean(LIST_OPEN, true))
-    private val _cardsOpen = MutableStateFlow(prefs.getBoolean(CARDS_OPEN, false))
+    private val _screen = MutableStateFlow(Screen.decode(prefs.getString(SCREEN, null)))
     private val _cardView = MutableStateFlow(CardView.decode(prefs.getString(CARD_VIEW, null)))
     private val _cardOrder = MutableStateFlow(CardOrder.decode(prefs.getString(CARD_ORDER, null)))
     private val _selectedStock = MutableStateFlow(prefs.getString(SELECTED_STOCK, null))
@@ -22,8 +23,8 @@ class Settings(context: Context) {
     /** 왼쪽 종목 목록을 펼쳤는지. */
     val listOpen: StateFlow<Boolean> = _listOpen.asStateFlow()
 
-    /** 상세 화면 대신 카드 화면을 보고 있는지. */
-    val cardsOpen: StateFlow<Boolean> = _cardsOpen.asStateFlow()
+    /** 마지막에 보던 화면. */
+    val screen: StateFlow<Screen> = _screen.asStateFlow()
 
     /** 카드에 보일 기간과 항목. */
     val cardView: StateFlow<CardView> = _cardView.asStateFlow()
@@ -44,9 +45,9 @@ class Settings(context: Context) {
         _listOpen.value = open
     }
 
-    fun setCardsOpen(open: Boolean) {
-        prefs.edit { putBoolean(CARDS_OPEN, open) }
-        _cardsOpen.value = open
+    fun setScreen(screen: Screen) {
+        prefs.edit { putString(SCREEN, screen.name) }
+        _screen.value = screen
     }
 
     fun setCardView(view: CardView) {
@@ -67,7 +68,7 @@ class Settings(context: Context) {
     private companion object {
         const val KEEP_SCREEN_ON = "keepScreenOn"
         const val LIST_OPEN = "listOpen"
-        const val CARDS_OPEN = "cardsOpen"
+        const val SCREEN = "screen"
         const val CARD_VIEW = "cardView"
         const val CARD_ORDER = "cardOrder"
         const val SELECTED_STOCK = "selectedStock"

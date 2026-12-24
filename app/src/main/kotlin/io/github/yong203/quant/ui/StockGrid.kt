@@ -1,0 +1,63 @@
+package io.github.yong203.quant.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import io.github.yong203.quant.monitor.CardOrder
+import io.github.yong203.quant.monitor.Feed
+import io.github.yong203.quant.monitor.Stock
+import io.github.yong203.quant.toss.Holdings
+
+val CARD_GAP = 4.dp
+
+/** 종목을 같은 크기의 칸에 놓고, 길게 눌러 끌면 순서를 바꾸는 격자. */
+@Composable
+fun StockGrid(
+    stocks: List<Stock>,
+    order: CardOrder,
+    onOrderChange: (CardOrder) -> Unit,
+    columns: Int,
+    height: Dp,
+    cell: @Composable (Stock, Modifier) -> Unit,
+) {
+    val grid = rememberLazyGridState()
+    val drag = rememberStockDrag(grid)
+    val colors = MaterialTheme.colorScheme
+    val shown = drag.arranged(stocks, order, onOrderChange)
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(columns),
+        modifier = Modifier.fillMaxSize().stockDrag(drag),
+        state = grid,
+        contentPadding = PaddingValues(CARD_GAP),
+        horizontalArrangement = Arrangement.spacedBy(CARD_GAP),
+        verticalArrangement = Arrangement.spacedBy(CARD_GAP),
+    ) {
+        items(shown, key = { it.symbol }) { stock ->
+            val modifier = if (drag.isLifted(stock.symbol)) {
+                Modifier.lifted(drag, stock.symbol, colors.surfaceVariant, colors.outline)
+            } else {
+                Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)
+            }
+            cell(stock, modifier.height(height))
+        }
+    }
+}
+
+/** 보유 종목이 빠져 보일 수 있음을 격자 위에 알린다. */
+@Composable
+fun HoldingsError(holdings: Feed<Holdings>) {
+    val error = holdings.error ?: return
+    Text("보유 주식을 받지 못했습니다. " + errorMessage(error), Modifier.padding(16.dp, 8.dp), color = MaterialTheme.colorScheme.error)
+}

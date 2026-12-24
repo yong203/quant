@@ -101,9 +101,9 @@ fun Choice(text: String, selected: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** 장 상태. 점의 모양만으로도 구분되게 한다. null이면 아직 모른다. */
+/** 장 상태. 점의 모양만으로도 구분되게 한다. null이면 아직 모른다. [quiet]이면 거래 시간에도 글자를 밝게 하지 않는다. */
 @Composable
-fun MarketLabel(status: MarketStatus?, style: TextStyle) {
+fun MarketLabel(status: MarketStatus?, style: TextStyle, quiet: Boolean = false) {
     val colors = MaterialTheme.colorScheme
     val dot = Modifier.size(8.dp)
     val open = status != null && status.phase != MarketPhase.CLOSED
@@ -117,7 +117,7 @@ fun MarketLabel(status: MarketStatus?, style: TextStyle) {
         Text(
             status?.name ?: "확인 중",
             style = style,
-            color = if (open) colors.onSurface else colors.onSurfaceVariant,
+            color = if (open && !quiet) colors.onSurface else colors.onSurfaceVariant,
             maxLines = 1,
         )
     }

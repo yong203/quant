@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -18,10 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.paddingFromBaseline
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -56,8 +52,6 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
-
-val CARD_GAP = 4.dp
 
 /** 이보다 낮으면 계기판을 읽기 어려워 두 줄을 맞추지 않고 스크롤한다. */
 private val MIN_CARD_HEIGHT = 280.dp
@@ -102,20 +96,10 @@ fun CardsPanel(
     onOpen: (String) -> Unit,
     onOpenStocks: () -> Unit,
 ) {
-    val grid = rememberLazyGridState()
-    val drag = rememberStockDrag(grid)
-    val colors = MaterialTheme.colorScheme
     val held = holdings.value?.items.orEmpty().associateBy { it.symbol }
     val columns = remember(stocks, view) { view.columns(stocks.map { it.country }.toSet()) }
-    val shown = drag.arranged(stocks, order, onOrderChange)
     Column(Modifier.fillMaxSize()) {
-        holdings.error?.let {
-            Text(
-                "보유 주식을 받지 못했습니다. " + errorMessage(it),
-                Modifier.padding(16.dp, 8.dp),
-                color = MaterialTheme.colorScheme.error,
-            )
-        }
+        HoldingsError(holdings)
         if (stocks.isEmpty()) {
             Message("보유 종목이나 관심 종목이 여기에 보입니다.")
             Box(Modifier.padding(horizontal = 16.dp)) { PrimaryButton("종목 추가", onOpenStocks) }
@@ -126,34 +110,21 @@ fun CardsPanel(
             } else {
                 summaryCardHeight(hasProfit = stocks.any { it.symbol in held })
             }
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(view.cardsPerRow),
-                modifier = Modifier.fillMaxSize().stockDrag(drag),
-                state = grid,
-                contentPadding = PaddingValues(CARD_GAP),
-                horizontalArrangement = Arrangement.spacedBy(CARD_GAP),
-                verticalArrangement = Arrangement.spacedBy(CARD_GAP),
-            ) {
-                items(shown, key = { it.symbol }) { stock ->
-                    StockCard(
-                        stock = stock,
-                        item = held[stock.symbol],
-                        itemFresh = holdings.fresh,
-                        quote = quotes[stock.symbol],
-                        live = live,
-                        history = histories[stock.symbol] ?: History(),
-                        market = markets[stock.country] ?: Feed(),
-                        today = today[stock.country],
-                        view = view,
-                        columns = columns,
-                        onClick = { onOpen(stock.symbol) },
-                        modifier = if (drag.isLifted(stock.symbol)) {
-                            Modifier.lifted(drag, stock.symbol, colors.surfaceVariant, colors.outline)
-                        } else {
-                            Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)
-                        }.height(height),
-                    )
-                }
+            StockGrid(stocks, order, onOrderChange, view.cardsPerRow, height) { stock, modifier ->
+                StockCard(
+                    stock = stock,
+                    item = held[stock.symbol],
+                    itemFresh = holdings.fresh,
+                    quote = quotes[stock.symbol],
+                    live = live,
+                    history = histories[stock.symbol] ?: History(),
+                    market = markets[stock.country] ?: Feed(),
+                    today = today[stock.country],
+                    view = view,
+                    columns = columns,
+                    onClick = { onOpen(stock.symbol) },
+                    modifier = modifier,
+                )
             }
         }
     }

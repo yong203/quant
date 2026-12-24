@@ -132,7 +132,7 @@ fun WatchPanel(
     onSelect: (String) -> Unit,
 ) {
     if (watched.isEmpty()) {
-        Message("카드 화면의 “종목”에서 관심 종목을 추가하세요.")
+        NoWatched()
         return
     }
     LazyColumn {
@@ -194,6 +194,9 @@ fun PriceText(price: BigDecimal, country: Country, fresh: Boolean) =
 @Composable
 fun RateText(rate: BigDecimal?, modifier: Modifier = Modifier, align: TextAlign? = null) =
     Text(rate?.let(::formatRate) ?: "–", modifier, color = signColor(rate), textAlign = align)
+
+@Composable
+fun NoWatched() = Message("카드 화면의 “종목”에서 관심 종목을 추가하세요.")
 
 @Composable
 fun Message(text: String) = Text(text, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -95,6 +95,13 @@ private val LABEL = style(12, 16)
 /** 계기판 아래의 숫자. */
 val GAUGE_LEVEL = style(16, 20, FontWeight.Medium)
 
+/** 시세 화면 한 칸의 글자. 가격과 등락률을 가장 크게 한다. */
+class QuoteStyle(val name: TextStyle, val detail: TextStyle, val price: TextStyle, val rate: TextStyle)
+
+val QUOTE_LARGE = QuoteStyle(style(28, 36), style(16, 22), style(56, 66, FontWeight.SemiBold), style(44, 66, FontWeight.Medium))
+val QUOTE_MEDIUM = QuoteStyle(style(20, 26), style(14, 18), style(34, 42, FontWeight.SemiBold), style(28, 42, FontWeight.Medium))
+val QUOTE_SMALL = QuoteStyle(style(15, 20), style(12, 16), style(26, 32, FontWeight.SemiBold), style(20, 32, FontWeight.Medium))
+
 /** 화면은 headlineLarge, headlineSmall, titleMedium, bodyMedium, labelMedium만 쓰고, 나머지는 Material 부품이 쓴다. */
 private val TYPOGRAPHY = Typography(
     headlineLarge = PRICE,
