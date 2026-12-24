@@ -13,6 +13,12 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -37,6 +43,13 @@ fun StockGrid(
     val drag = rememberStockDrag(grid)
     val colors = MaterialTheme.colorScheme
     val shown = drag.arranged(stocks, order, onOrderChange)
+    // 칸의 크기는 바로 바뀌므로, 자리만 천천히 옮기면 칸이 겹친다. 크기가 바뀐 배치에서는 자리도 바로 바꾼다.
+    val layout = columns to height
+    var placed by remember { mutableStateOf(layout) }
+    LaunchedEffect(layout) {
+        withFrameNanos {}
+        placed = layout
+    }
     LazyVerticalGrid(
         columns = GridCells.Fixed(columns),
         modifier = Modifier.fillMaxSize().stockDrag(drag),
@@ -46,10 +59,10 @@ fun StockGrid(
         verticalArrangement = Arrangement.spacedBy(CARD_GAP),
     ) {
         items(shown, key = { it.symbol }) { stock ->
-            val modifier = if (drag.isLifted(stock.symbol)) {
-                Modifier.lifted(drag, stock.symbol, colors.surfaceVariant, colors.outline)
-            } else {
-                Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)
+            val modifier = when {
+                drag.isLifted(stock.symbol) -> Modifier.lifted(drag, stock.symbol, colors.surfaceVariant, colors.outline)
+                placed == layout -> Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)
+                else -> Modifier
             }
             cell(stock, modifier.height(height))
         }

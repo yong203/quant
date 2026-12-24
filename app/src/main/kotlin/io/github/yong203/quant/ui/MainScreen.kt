@@ -43,6 +43,8 @@ import io.github.yong203.quant.monitor.Monitor
 import io.github.yong203.quant.monitor.Screen
 import io.github.yong203.quant.monitor.StockCatalog
 import io.github.yong203.quant.monitor.Watchlist
+import io.github.yong203.quant.monitor.detailStock
+import io.github.yong203.quant.monitor.known
 import io.github.yong203.quant.monitor.show
 import io.github.yong203.quant.monitor.shownStocks
 import io.github.yong203.quant.toss.Country
@@ -240,14 +242,20 @@ private fun Panels(
     var interval by rememberSaveable { mutableStateOf(ChartInterval.DAY) }
 
     val stocks = cardOrder.arrange(shownStocks(holdings.value, watched))
-    // 계좌가 없으면 조회를 마쳐도 값이 없다. 보유 종목을 받기 전의 목록으로 기억하면 보유 종목이 자리를 잃는다.
-    val holdingsKnown = holdings.value != null || holdings.fresh
-    LaunchedEffect(stocks, holdingsKnown, cardOrder) {
+    // 보유 종목을 받기 전의 목록으로 기억하면 보유 종목이 자리를 잃는다.
+    LaunchedEffect(stocks, holdings.known, cardOrder) {
         val seen = cardOrder.remember(stocks)
-        if (holdingsKnown && seen != cardOrder) onCardOrderChange(seen)
+        if (holdings.known && seen != cardOrder) onCardOrderChange(seen)
     }
-    // 보유 종목은 조회가 끝나야 목록에 들어오므로, 고른 종목이 아직 없어도 저장한 값을 지우지 않는다.
-    val stock = stocks.find { it.symbol == selected }
+    // 상세 화면에서 마지막에 본 종목 대신 보이고 있는 종목.
+    var standIn by rememberSaveable(screen) { mutableStateOf<String?>(null) }
+    val detail = detailStock(stocks, selected, standIn, holdings)
+    val stock = detail.stock
+    LaunchedEffect(screen, selected, detail) {
+        if (screen != Screen.DETAIL) return@LaunchedEffect
+        standIn = stock?.symbol?.takeIf { it != selected }
+        if (stock != null && detail.save) onSelect(stock.symbol)
+    }
     LaunchedEffect(screen, cardView, stock?.symbol, stock?.country, interval) {
         monitor.show(screen, cardView, stock?.let { ChartTarget(it.symbol, it.country, interval) })
     }
@@ -296,13 +304,13 @@ private fun Panels(
             order = cardOrder,
             quotes = quotes,
             live = live,
-            selected = selected,
+            selected = stock?.symbol,
             onSelect = onSelect,
         )
         VerticalDivider()
         if (stock == null) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                if (stocks.isEmpty()) NoStocks() else Message("왼쪽에서 종목을 고르세요.")
+                if (stocks.isEmpty()) NoStocks() else Message("보유 주식을 불러오는 중…")
             }
         } else {
             ChartPanel(monitor.chart, stock, quotes[stock.symbol], live, interval, onIntervalChange = { interval = it })
