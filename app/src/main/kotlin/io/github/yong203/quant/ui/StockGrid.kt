@@ -1,6 +1,7 @@
 package io.github.yong203.quant.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -53,6 +54,13 @@ fun StockGrid(
             cell(stock, modifier.height(height))
         }
     }
+}
+
+/** 종목이 하나도 없을 때 격자 대신 보이는 안내. */
+@Composable
+fun EmptyGrid(onOpenStocks: () -> Unit) {
+    NoStocks()
+    Box(Modifier.padding(horizontal = 16.dp)) { PrimaryButton("종목 추가", onOpenStocks) }
 }
 
 /** 보유 종목이 빠져 보일 수 있음을 격자 위에 알린다. */

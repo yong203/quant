@@ -28,13 +28,16 @@ import io.github.yong203.quant.monitor.PERIODS
 
 private val OPTION_WIDTH = 144.dp
 
-/** 카드에 보일 기간과 항목을 고르는 메뉴. 바깥을 누를 때까지 열려 있다. */
+/** 카드에 보일 기간과 항목을 고르는 메뉴. 바깥을 누를 때까지 열려 있고, 열 때 [onOpen]을 부른다. */
 @Composable
-fun CardViewMenu(view: CardView, onChange: (CardView) -> Unit) {
+fun CardViewMenu(view: CardView, onChange: (CardView) -> Unit, onOpen: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
     Box {
-        TextAction("표시", { open = true })
+        TextAction("표시", {
+            onOpen()
+            open = true
+        })
         DropdownMenu(
             expanded = open,
             onDismissRequest = { open = false },

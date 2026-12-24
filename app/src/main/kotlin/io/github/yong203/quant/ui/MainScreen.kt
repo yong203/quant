@@ -1,6 +1,7 @@
 package io.github.yong203.quant.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,10 +23,12 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -81,13 +84,15 @@ fun MainScreen(
         }
     }
 
-    var stocksOpen by rememberSaveable { mutableStateOf(false) }
+    // 화면을 바꾸면 닫힌다.
+    var stocksOpen by rememberSaveable(screen) { mutableStateOf(false) }
+    val closeStocks = { stocksOpen = false }
     Box(modifier) {
         Column {
-            TopBar(monitor, connection, markets, screen, onScreenChange) {
-                if (screen == Screen.CARDS && blocked == null) {
-                    TextAction("종목", { stocksOpen = true })
-                    CardViewMenu(cardView, onCardViewChange)
+            TopBar(monitor, connection, markets, screen, onScreenChange, onTapEmpty = closeStocks) {
+                if (blocked == null) {
+                    if (screen == Screen.CARDS) CardViewMenu(cardView, onCardViewChange, onOpen = closeStocks)
+                    TextAction("종목", { stocksOpen = !stocksOpen })
                 }
                 TextAction("안내", onOpenGuide)
                 TextAction("설정", onOpenSettings)
@@ -120,8 +125,8 @@ fun MainScreen(
                 }
             }
         }
-        if (stocksOpen && screen == Screen.CARDS && blocked == null) {
-            StocksWindow(watchlist, catalog, holdings.value, cardOrder, onCardOrderChange, onClose = { stocksOpen = false })
+        if (stocksOpen && blocked == null) {
+            StocksWindow(watchlist, catalog, holdings.value, cardOrder, onCardOrderChange, onClose = closeStocks)
         }
     }
 }
@@ -145,12 +150,14 @@ private fun TopBar(
     markets: Map<Country, Feed<MarketStatus>>,
     screen: Screen,
     onScreenChange: (Screen) -> Unit,
+    onTapEmpty: () -> Unit,
     actions: @Composable () -> Unit,
 ) {
     val indices by monitor.indices.collectAsState()
     val usdKrw by monitor.usdKrw.collectAsState()
+    val tapEmpty by rememberUpdatedState(onTapEmpty)
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+        modifier = Modifier.fillMaxWidth().pointerInput(Unit) { detectTapGestures { tapEmpty() } }.padding(horizontal = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(20.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -249,7 +256,7 @@ private fun Panels(
     }
 
     if (screen == Screen.QUOTES) {
-        QuotesPanel(stocks, cardOrder, onCardOrderChange, holdings, quotes, markets, live, onOpenStock)
+        QuotesPanel(stocks, cardOrder, onCardOrderChange, holdings, quotes, markets, live, onOpenStock, onOpenStocks)
         return
     }
     if (screen == Screen.CARDS) {
@@ -295,7 +302,7 @@ private fun Panels(
         VerticalDivider()
         if (stock == null) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("왼쪽에서 종목을 고르세요.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (stocks.isEmpty()) NoStocks() else Message("왼쪽에서 종목을 고르세요.")
             }
         } else {
             ChartPanel(monitor.chart, stock, quotes[stock.symbol], live, interval, onIntervalChange = { interval = it })

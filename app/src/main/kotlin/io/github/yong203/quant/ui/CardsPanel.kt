@@ -100,10 +100,7 @@ fun CardsPanel(
     val columns = remember(stocks, view) { view.columns(stocks.map { it.country }.toSet()) }
     Column(Modifier.fillMaxSize()) {
         HoldingsError(holdings)
-        if (stocks.isEmpty()) {
-            Message("보유 종목이나 관심 종목이 여기에 보입니다.")
-            Box(Modifier.padding(horizontal = 16.dp)) { PrimaryButton("종목 추가", onOpenStocks) }
-        }
+        if (stocks.isEmpty()) EmptyGrid(onOpenStocks)
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val height = if (view.hasGauges) {
                 cardHeight(((maxHeight - CARD_GAP * 3) / 2).coerceAtLeast(MIN_CARD_HEIGHT), view)

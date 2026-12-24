@@ -68,12 +68,13 @@ fun QuotesPanel(
     markets: Map<Country, Feed<MarketStatus>>,
     live: Boolean,
     onOpen: (String) -> Unit,
+    onOpenStocks: () -> Unit,
 ) {
     val held = holdings.value?.items.orEmpty().associateBy { it.symbol }
     val size = QuoteSize.of(stocks.size)
     Column(Modifier.fillMaxSize()) {
         HoldingsError(holdings)
-        if (stocks.isEmpty()) NoWatched()
+        if (stocks.isEmpty()) EmptyGrid(onOpenStocks)
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val height = ((maxHeight - (size.rows + 1) * CARD_GAP) / size.rows).coerceAtLeast(size.minHeight)
             StockGrid(stocks, order, onOrderChange, size.columns, height) { stock, modifier ->

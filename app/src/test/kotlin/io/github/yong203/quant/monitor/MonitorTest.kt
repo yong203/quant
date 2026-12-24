@@ -29,6 +29,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -338,6 +339,25 @@ class MonitorTest {
         assertNull(monitor.chart.state.value.target)
         monitor.show(Screen.DETAIL, CardView(), target)
         eventually { monitor.chart.state.value.target == target }
+    }
+
+    @Test
+    fun `상세에서 종목을 추가하면 보던 차트가 그대로이고, 보던 종목을 지우면 비웠다가 다시 추가하면 받는다`() = running {
+        val target = ChartTarget("005930", Country.KR, ChartInterval.DAY)
+        monitor.show(Screen.DETAIL, CardView(), target)
+        eventually { monitor.chart.state.value.loaded }
+        val before = monitor.chart.state.value
+
+        watched.value += Stock("MSFT", "마이크로소프트", Country.US)
+        monitor.show(Screen.DETAIL, CardView(), target.copy())
+        delay(200)
+        assertSame(before.bars, monitor.chart.state.value.bars)
+
+        monitor.show(Screen.DETAIL, CardView(), null)
+        eventually { monitor.chart.state.value.target == null }
+        assertTrue(monitor.chart.state.value.bars.isEmpty())
+        monitor.show(Screen.DETAIL, CardView(), target)
+        eventually { monitor.chart.state.value.let { it.target == target && it.loaded } }
     }
 
     private fun running(check: suspend () -> Unit) = runBlocking {

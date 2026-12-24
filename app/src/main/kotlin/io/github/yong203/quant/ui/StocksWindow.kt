@@ -58,7 +58,7 @@ private val WIDTH = 360.dp
 private val ROW_HEIGHT = 56.dp
 
 /**
- * 카드 화면 위에 겹쳐 여는 관심 종목 창. 검색어가 없으면 관심 종목을 편집하고, 있으면 찾아서 추가한다.
+ * 보던 화면 위에 겹쳐 여는 관심 종목 창. 검색어가 없으면 관심 종목을 편집하고, 있으면 찾아서 추가한다.
  * 여러 종목을 이어 고칠 수 있도록 바깥을 누르거나 닫을 때까지 열려 있다.
  */
 @Composable
@@ -80,8 +80,8 @@ fun StocksWindow(
     BackHandler(onBack = onClose)
     val close by rememberUpdatedState(onClose)
     Box(Modifier.fillMaxSize()) {
-        // 창 안의 빈 곳을 눌러도 닫히지 않도록 창을 감싸지 않고 뒤에 둔다.
-        Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { close() } })
+        // 창 안의 빈 곳을 눌러도 닫히지 않도록 창을 감싸지 않고 뒤에 둔다. 상단 막대는 창을 연 채로도 쓸 수 있게 덮지 않는다.
+        Box(Modifier.matchParentSize().padding(top = TOUCH).pointerInput(Unit) { detectTapGestures { close() } })
         // 상단 막대 아래에서 키보드 위까지만 쓴다.
         Surface(
             modifier = Modifier.align(Alignment.TopEnd).padding(top = TOUCH, end = 8.dp).imePadding().padding(bottom = 8.dp).width(WIDTH),
@@ -99,7 +99,7 @@ fun StocksWindow(
                 if (query.text.isBlank()) {
                     val symbols = watched.map { it.symbol }.toSet()
                     EditList(
-                        // 카드에 보이는 순서 그대로 보인다.
+                        // 뒤의 화면에 보이는 순서 그대로 보인다.
                         watched = order.arrange(shownStocks(holdings, watched)).filter { it.symbol in symbols },
                         held = held,
                         order = order,
