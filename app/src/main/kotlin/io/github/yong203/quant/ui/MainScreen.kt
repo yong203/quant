@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -38,10 +37,11 @@ import io.github.yong203.quant.monitor.Connection
 import io.github.yong203.quant.monitor.Feed
 import io.github.yong203.quant.monitor.MarketStatus
 import io.github.yong203.quant.monitor.Monitor
-import io.github.yong203.quant.monitor.Stock
 import io.github.yong203.quant.monitor.StockCatalog
 import io.github.yong203.quant.monitor.Watchlist
+import io.github.yong203.quant.monitor.shownStocks
 import io.github.yong203.quant.toss.Country
+import io.github.yong203.quant.toss.Holdings
 import io.github.yong203.quant.toss.TossException
 import java.time.Instant
 import kotlin.time.Duration.Companion.seconds
@@ -68,6 +68,7 @@ fun MainScreen(
     modifier: Modifier = Modifier,
 ) {
     val connection by monitor.connection.collectAsState()
+    val holdings by monitor.holdings.collectAsState()
     val blocked = (connection as? Connection.Blocked)?.error
 
     // 달력을 새로 받지 않아도 시각이 지나면 장 상태가 바뀐다.
@@ -78,12 +79,12 @@ fun MainScreen(
         }
     }
 
-    var adding by rememberSaveable { mutableStateOf(false) }
+    var stocksOpen by rememberSaveable { mutableStateOf(false) }
     Box(modifier) {
         Column {
             TopBar(monitor, connection, markets, cardsOpen, onCardsOpenChange) {
                 if (cardsOpen && blocked == null) {
-                    TextAction("추가", { adding = true })
+                    TextAction("종목", { stocksOpen = true })
                     CardViewMenu(cardView, onCardViewChange)
                 }
                 TextAction("안내", onOpenGuide)
@@ -94,12 +95,12 @@ fun MainScreen(
                 null -> Panels(
                     monitor = monitor,
                     watchlist = watchlist,
-                    catalog = catalog,
+                    holdings = holdings,
                     live = connection == Connection.Live,
                     markets = markets,
                     cardsOpen = cardsOpen,
                     onOpenCard = onOpenCard,
-                    onAdd = { adding = true },
+                    onOpenStocks = { stocksOpen = true },
                     cardView = cardView,
                     cardOrder = cardOrder,
                     onCardOrderChange = onCardOrderChange,
@@ -117,7 +118,9 @@ fun MainScreen(
                 }
             }
         }
-        if (adding && cardsOpen && blocked == null) AddStock(watchlist, catalog, onClose = { adding = false })
+        if (stocksOpen && cardsOpen && blocked == null) {
+            StocksWindow(watchlist, catalog, holdings.value, cardOrder, onCardOrderChange, onClose = { stocksOpen = false })
+        }
     }
 }
 
@@ -211,12 +214,12 @@ private fun Monitor.tradingDays() = Country.entries.associateWith { today(it)?.d
 private fun Panels(
     monitor: Monitor,
     watchlist: Watchlist,
-    catalog: StockCatalog,
+    holdings: Feed<Holdings>,
     live: Boolean,
     markets: Map<Country, Feed<MarketStatus>>,
     cardsOpen: Boolean,
     onOpenCard: (String) -> Unit,
-    onAdd: () -> Unit,
+    onOpenStocks: () -> Unit,
     cardView: CardView,
     cardOrder: CardOrder,
     onCardOrderChange: (CardOrder) -> Unit,
@@ -226,14 +229,16 @@ private fun Panels(
     onSelect: (String) -> Unit,
 ) {
     val quotes by monitor.quotes.collectAsState(emptyMap())
-    val holdings by monitor.holdings.collectAsState()
     val watched by watchlist.stocks.collectAsState()
     var interval by rememberSaveable { mutableStateOf(ChartInterval.DAY) }
 
-    val held = holdings.value?.items.orEmpty().mapNotNull { item ->
-        item.country?.let { Stock(item.symbol, item.name, it) }
+    val stocks = cardOrder.arrange(shownStocks(holdings.value, watched))
+    // 계좌가 없으면 조회를 마쳐도 값이 없다. 보유 종목을 받기 전의 목록으로 기억하면 보유 종목이 자리를 잃는다.
+    val holdingsKnown = holdings.value != null || holdings.fresh
+    LaunchedEffect(stocks, holdingsKnown, cardOrder) {
+        val seen = cardOrder.remember(stocks)
+        if (holdingsKnown && seen != cardOrder) onCardOrderChange(seen)
     }
-    val stocks = (held + watched).distinctBy { it.symbol }
     // 보유 종목은 조회가 끝나야 목록에 들어오므로, 고른 종목이 아직 없어도 저장한 값을 지우지 않는다.
     val stock = stocks.find { it.symbol == selected }
     // 보이지 않는 화면의 조회는 멈춘다.
@@ -255,11 +260,6 @@ private fun Panels(
                 value = monitor.tradingDays()
             }
         }
-        // 보유 종목을 받기 전의 목록으로 자리를 기억하면 보유 종목이 늘 뒤로 밀린다.
-        LaunchedEffect(stocks, holdings.value != null, cardOrder) {
-            val seen = cardOrder.remember(stocks)
-            if (holdings.value != null && seen != cardOrder) onCardOrderChange(seen)
-        }
         CardsPanel(
             stocks = stocks,
             order = cardOrder,
@@ -272,20 +272,20 @@ private fun Panels(
             live = live,
             view = cardView,
             onOpen = onOpenCard,
-            onAdd = onAdd,
+            onOpenStocks = onOpenStocks,
         )
         return
     }
 
-    Row(Modifier.fillMaxSize().imePadding()) {
+    val watchedSymbols = watched.map { it.symbol }.toSet()
+    Row(Modifier.fillMaxSize()) {
         SidePanel(
             open = listOpen,
             onOpenChange = onListOpenChange,
             stocks = stocks,
             holdings = holdings,
-            watchlist = watchlist,
-            watched = watched,
-            catalog = catalog,
+            watched = stocks.filter { it.symbol in watchedSymbols },
+            order = cardOrder,
             quotes = quotes,
             live = live,
             selected = selected,

@@ -1,8 +1,11 @@
 package io.github.yong203.quant.ui
 
+import io.github.yong203.quant.monitor.Gauge
 import io.github.yong203.quant.monitor.Measure
+import io.github.yong203.quant.monitor.Partial
 import io.github.yong203.quant.toss.Country
 import java.math.BigDecimal
+import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -31,5 +34,15 @@ class FormatTest {
         assertEquals("0.42%", formatValue(Measure.CREDIT, 0.0042))
         assertEquals("50.89%", formatValue(Measure.FOREIGN_HOLDING, 0.5089))
         assertEquals("43%", formatShare(BigDecimal("0.4321")))
+    }
+
+    @Test
+    fun `제목 아래에는 값과 상태나 날짜를 함께 보이고 가격과 거래량은 날짜만 보인다`() {
+        val day = LocalDate.of(2026, 12, 22)
+        assertEquals("+4.9% 잠정", formatReading(Measure.FOREIGNER, Gauge(emptyList(), partial = Partial.PROVISIONAL, value = 0.049)))
+        assertEquals("45.56% 12/22", formatReading(Measure.FOREIGN_HOLDING, Gauge(emptyList(), day, value = 0.4556)))
+        assertEquals("–", formatReading(Measure.CREDIT, Gauge(emptyList())))
+        assertEquals("12/22", formatReading(Measure.VOLUME, Gauge(emptyList(), day)))
+        assertEquals("", formatReading(Measure.PRICE, Gauge(emptyList())))
     }
 }

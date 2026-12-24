@@ -101,13 +101,4 @@ class StockCatalogTest {
         assertEquals(listOf("AAPL"), searchStocks(stocks, "aap").map { it.symbol })
         assertEquals(emptyList<Stock>(), searchStocks(stocks, " "))
     }
-
-    @Test
-    fun `목록 끝을 넘어 옮기지 않는다`() {
-        val stocks = listOf("A", "B", "C").map { Stock(it, it, Country.US) }
-        assertEquals("BAC", stocks.moved("A", 1).joinToString("") { it.symbol })
-        assertEquals("ACB", stocks.moved("C", -1).joinToString("") { it.symbol })
-        assertEquals(stocks, stocks.moved("A", -1))
-        assertEquals(stocks, stocks.moved("C", 1))
-    }
 }

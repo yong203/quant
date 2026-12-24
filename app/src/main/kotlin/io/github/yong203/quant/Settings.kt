@@ -28,6 +28,7 @@ class Settings(context: Context) {
     /** 카드에 보일 기간과 항목. */
     val cardView: StateFlow<CardView> = _cardView.asStateFlow()
 
+    /** 카드와 모든 종목 목록의 순서. */
     val cardOrder: StateFlow<CardOrder> = _cardOrder.asStateFlow()
 
     /** 마지막에 고른 종목의 코드. 목록에서 빠진 종목일 수도 있다. */

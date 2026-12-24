@@ -1,5 +1,6 @@
 package io.github.yong203.quant.ui
 
+import io.github.yong203.quant.monitor.Gauge
 import io.github.yong203.quant.monitor.Measure
 import io.github.yong203.quant.toss.Country
 import java.math.BigDecimal
@@ -27,7 +28,14 @@ fun formatShare(value: BigDecimal): String = format("#,##0", value.movePointRigh
 
 fun formatZ(value: Double): String = signedTenths(BigDecimal(value))
 
-/** 계기판 제목 아래의 값. 자릿수는 항목마다 늘 같고, 오르내리는 폭이 작은 항목은 소수 둘째 자리까지 보인다. */
+/** 계기판 제목 아래의 줄. 비교한 값과, 확정된 오늘 값이 아니면 그 상태나 날짜를 보인다. 비율이 아닌 가격과 거래량은 값을 뺀다. */
+fun formatReading(measure: Measure, gauge: Gauge): String {
+    val value = if (measure == Measure.PRICE || measure == Measure.VOLUME) null else gauge.value?.let { formatValue(measure, it) } ?: "–"
+    val note = gauge.partial?.title ?: gauge.asOf?.let { "${it.monthValue}/${it.dayOfMonth}" }
+    return listOfNotNull(value, note).joinToString(" ")
+}
+
+/** 계기판에서 비교한 값. 자릿수는 항목마다 늘 같고, 오르내리는 폭이 작은 항목은 소수 둘째 자리까지 보인다. */
 fun formatValue(measure: Measure, value: Double): String {
     val percent = BigDecimal(value).movePointRight(2)
     return when (measure) {

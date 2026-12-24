@@ -52,6 +52,9 @@ data class CardView(val periods: List<Int> = DEFAULT_PERIODS, val measures: List
         else -> 1
     }
 
+    /** 모든 카드에 맞춘 열. 미국 종목만 있으면 국내 종목에만 있는 항목의 자리를 두지 않는다. */
+    fun columns(countries: Set<Country>) = measures.filter { countries.any(it::covers) }
+
     fun toggle(period: Int) = copy(periods = toggled(PERIODS, periods, period))
 
     fun toggle(measure: Measure) = copy(measures = toggled(Measure.entries, measures, measure))

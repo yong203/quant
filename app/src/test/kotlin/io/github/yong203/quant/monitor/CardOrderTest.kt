@@ -1,6 +1,9 @@
 package io.github.yong203.quant.monitor
 
+import io.github.yong203.quant.toss.Amounts
 import io.github.yong203.quant.toss.Country
+import io.github.yong203.quant.toss.Holdings
+import java.math.BigDecimal
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -45,6 +48,48 @@ class CardOrderTest {
     fun `한 번도 바꾸지 않은 채 보유 종목이 오기 전에 옮겨도 보유 종목의 자리를 지킨다`() {
         val order = CardOrder().remember(stocks("HAB"))
         assertEquals("HBA", order.move("AB", 'B', 0).shows("HAB"))
+    }
+
+    @Test
+    fun `관심 종목만 옮기면 사이에 낀 보유 종목은 자리를 지킨다`() {
+        // H와 I는 관심이 아닌 보유 종목이다.
+        val order = CardOrder().remember(stocks("AHIBC"))
+        val first = order.move("ABC", 'C', 0)
+        assertEquals("CAB", first.shows("ABC"))
+        assertEquals("CHIAB", first.shows("HIABC"))
+        assertEquals("BHICA", order.move("ABC", 'A', 2).shows("HIABC"))
+        assertEquals(order, order.move("ABC", 'A', -1))
+    }
+
+    @Test
+    fun `보유도 관심도 아닌 종목의 자리는 지워 다시 추가하면 맨 뒤에 놓는다`() {
+        val order = CardOrder().move("ABC", 'C', 0) // CAB
+        val removed = order.remember(stocks("AB"))
+        assertEquals(listOf("A", "B"), removed.symbols)
+        assertEquals("ABC", removed.remember(stocks("ABC")).shows("CAB"))
+    }
+
+    @Test
+    fun `보유 종목과 관심 종목의 목록이 같은 순서를 따른다`() {
+        val order = CardOrder().move("HIAB", 'A', 0).move("AHIB", 'I', 1) // AIHB
+        assertEquals("AIHB", order.shows("HIAB"))
+        assertEquals("IH", order.arrange(listOf("H", "I")) { it }.joinToString(""))
+        assertEquals("AB", order.shows("BA"))
+    }
+
+    @Test
+    fun `보유 종목 다음에 보유하지 않은 관심 종목을 놓는다`() {
+        assertEquals(stocks("BA"), shownStocks(null, stocks("BA")))
+        assertEquals(stocks("HBA"), shownStocks(holdings("HB"), stocks("BA")))
+    }
+
+    private fun holdings(symbols: String): Holdings {
+        val zero = BigDecimal.ZERO
+        val amounts = Amounts(krw = zero, usd = null)
+        val items = symbols.map {
+            Holdings.Item("$it", "$it", "KR", "KRW", zero, zero, zero, Holdings.ItemProfitLoss(zero, zero))
+        }
+        return Holdings(Holdings.MarketValue(amounts), Holdings.ProfitLoss(amounts, zero), Holdings.DailyProfitLoss(amounts, zero), items)
     }
 
     private fun stocks(symbols: String) = symbols.map { Stock("$it", "$it", Country.KR) }

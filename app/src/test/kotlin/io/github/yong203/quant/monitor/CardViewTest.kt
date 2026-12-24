@@ -69,4 +69,12 @@ class CardViewTest {
         assertEquals(listOf(Measure.PRICE, Measure.VOLUME, Measure.INSTITUTION), view.measures)
         assertEquals(listOf(20, 60, 240), view.toggle(40).periods)
     }
+
+    @Test
+    fun `국내 종목이 하나라도 있으면 모든 카드가 같은 열을 쓰고, 모두 미국이면 있는 항목만 쓴다`() {
+        val view = CardView(measures = listOf(Measure.PRICE, Measure.VOLUME, Measure.FOREIGNER, Measure.CREDIT))
+        assertEquals(view.measures, view.columns(setOf(Country.KR, Country.US)))
+        assertEquals(view.measures, view.columns(setOf(Country.KR)))
+        assertEquals(listOf(Measure.PRICE, Measure.VOLUME), view.columns(setOf(Country.US)))
+    }
 }

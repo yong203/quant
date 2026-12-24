@@ -10,36 +10,29 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.yong203.quant.monitor.CardOrder
 import io.github.yong203.quant.monitor.Feed
 import io.github.yong203.quant.monitor.Quote
 import io.github.yong203.quant.monitor.Stock
-import io.github.yong203.quant.monitor.StockCatalog
-import io.github.yong203.quant.monitor.Watchlist
-import io.github.yong203.quant.monitor.searchStocks
 import io.github.yong203.quant.toss.Amounts
 import io.github.yong203.quant.toss.Country
 import io.github.yong203.quant.toss.Holdings
 import java.math.BigDecimal
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 @Composable
 fun HoldingsPanel(
     feed: Feed<Holdings>,
+    order: CardOrder,
     quotes: Map<String, Quote>,
     live: Boolean,
     selected: String?,
@@ -57,7 +50,7 @@ fun HoldingsPanel(
     HorizontalDivider()
     if (holdings.items.isEmpty()) Message("보유 주식이 없습니다.")
     LazyColumn {
-        items(holdings.items, key = { it.symbol }) { item ->
+        items(order.arrange(holdings.items) { it.symbol }, key = { it.symbol }) { item ->
             HoldingRow(item, quotes[item.symbol], live, feed.fresh, item.symbol == selected) { onSelect(item.symbol) }
         }
     }
@@ -132,33 +125,27 @@ private fun HoldingRow(
 
 @Composable
 fun WatchPanel(
-    watchlist: Watchlist,
     watched: List<Stock>,
-    editing: Boolean,
     quotes: Map<String, Quote>,
     live: Boolean,
     selected: String?,
     onSelect: (String) -> Unit,
 ) {
     if (watched.isEmpty()) {
-        Message("위의 검색 버튼으로 종목을 찾아 관심 종목에 추가하세요.")
+        Message("카드 화면의 “종목”에서 관심 종목을 추가하세요.")
         return
     }
     LazyColumn {
-        itemsIndexed(watched, key = { _, stock -> stock.symbol }) { index, stock ->
+        items(watched, key = { it.symbol }) { stock ->
             val quote = quotes[stock.symbol]
             StockRow(stock.symbol == selected, onClick = { onSelect(stock.symbol) }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         StockName(stock.name)
                         Label(stock.symbol)
-                        if (quote?.realtime == false && !editing) NotRealtime()
+                        if (quote?.realtime == false) NotRealtime()
                     }
-                    if (editing) {
-                        TextAction("위로", { watchlist.move(stock.symbol, -1) }, enabled = index > 0)
-                        TextAction("아래로", { watchlist.move(stock.symbol, 1) }, enabled = index < watched.lastIndex)
-                        TextAction("삭제", { watchlist.remove(stock.symbol) })
-                    } else if (quote != null) {
+                    if (quote != null) {
                         Column(Modifier.padding(start = 8.dp), horizontalAlignment = Alignment.End) {
                             PriceText(quote, stock.country, live)
                             RateText(quote.changeRate, Modifier.dimmedUnless(live && quote.realtime))
@@ -173,35 +160,7 @@ fun WatchPanel(
 }
 
 @Composable
-fun SearchPanel(query: String, watchlist: Watchlist, watched: List<Stock>, catalog: StockCatalog) {
-    val stocks by catalog.stocks.collectAsState()
-    val results by produceState(emptyList<Stock>(), stocks, query) {
-        value = withContext(Dispatchers.Default) { searchStocks(stocks, query) }
-    }
-    if (results.isEmpty()) {
-        if (query.isNotBlank()) Message(if (stocks.isEmpty()) "종목 목록을 받는 중입니다…" else "찾는 종목이 없습니다.")
-        return
-    }
-    LazyColumn {
-        items(results, key = { it.symbol }) { stock ->
-            val added = watched.any { it.symbol == stock.symbol }
-            val toggle = { if (added) watchlist.remove(stock.symbol) else watchlist.add(stock) }
-            StockRow(selected = false, onClick = toggle) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        StockName(stock.name)
-                        Label("${stock.symbol} ${if (stock.country == Country.KR) "국내" else "미국"}")
-                    }
-                    val colors = MaterialTheme.colorScheme
-                    Text(if (added) "추가됨" else "추가", color = if (added) colors.onSurfaceVariant else colors.onSurface)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun StockRow(selected: Boolean, onClick: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+fun StockRow(selected: Boolean, onClick: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val background = if (selected) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent
     Column(
         Modifier.fillMaxWidth().background(background).clickable(onClick = onClick).padding(16.dp, 8.dp),

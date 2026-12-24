@@ -107,7 +107,7 @@ private val TYPOGRAPHY = Typography(
     labelMedium = LABEL,
 )
 
-private val CORNER = RoundedCornerShape(4.dp)
+val CORNER = RoundedCornerShape(4.dp)
 
 @Composable
 fun QuantTheme(content: @Composable () -> Unit) = MaterialTheme(
