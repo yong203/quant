@@ -38,7 +38,6 @@ data class DayState(val date: LocalDate, val finished: Boolean)
  */
 class Histories(
     private val toss: TossClient,
-    private val stocks: StateFlow<Map<String, Country>>,
     private val today: (Country) -> DayState?,
     private val spacing: Duration = 200.milliseconds,
     private val openRefresh: Duration = 1.minutes,
@@ -46,6 +45,12 @@ class Histories(
     private val rareRefresh: Duration = 30.minutes,
 ) {
     private data class Turn(val symbol: String, val source: Source)
+
+    private data class Wanted(val stocks: Map<String, Country> = emptyMap(), val sources: Set<Source> = emptySet()) {
+        val isEmpty get() = stocks.isEmpty() || sources.isEmpty()
+
+        operator fun contains(turn: Turn) = turn.symbol in stocks && turn.source in sources
+    }
 
     private class Next(val at: TimeMark, val failures: Int)
 
@@ -58,16 +63,16 @@ class Histories(
         val load: suspend (count: Int, from: String?) -> Page<T>,
     )
 
-    private val wanted = MutableStateFlow<Set<Source>>(emptySet())
+    private val wanted = MutableStateFlow(Wanted())
     private val _state = MutableStateFlow<Map<String, History>>(emptyMap())
     val state: StateFlow<Map<String, History>> = _state.asStateFlow()
 
-    /** 화면에 쓰는 [sources]만 받는다. 비어 있으면 아무것도 받지 않는다. */
-    fun show(sources: Collection<Source>) {
-        wanted.value = sources.toSet()
+    /** 카드에 보이는 [stocks]의 [sources]만 받는다. 한쪽이라도 비어 있으면 아무것도 받지 않는다. */
+    fun show(stocks: Map<String, Country>, sources: Collection<Source>) {
+        wanted.value = Wanted(stocks, sources.toSet())
     }
 
-    suspend fun run(): Unit = wanted.map { it.isNotEmpty() }.distinctUntilChanged().collectLatest { shown ->
+    suspend fun run(): Unit = wanted.map { !it.isEmpty }.distinctUntilChanged().collectLatest { shown ->
         if (!shown) return@collectLatest
         try {
             coroutineScope {
@@ -84,15 +89,16 @@ class Histories(
         val next = mutableMapOf<Turn, Next>()
         while (true) {
             // 다시 켜면 간격을 기다리지 않고 받는다.
-            val hidden = sources - wanted.value
-            if (next.keys.removeAll { it.source in hidden }) {
-                _state.update { all -> all.mapValues { (_, history) -> history.stopped { it in hidden } } }
+            val hidden = next.keys.filter { it !in wanted.value }.toSet()
+            if (hidden.isNotEmpty()) {
+                next -= hidden
+                _state.update { all -> all.mapValues { (symbol, history) -> history.stopped { Turn(symbol, it) in hidden } } }
             }
             var idle = true
-            for ((symbol, country) in stocks.value) for (source in sources) {
-                if (source !in wanted.value || !source.covers(country)) continue
-                val day = today(country) ?: continue
+            for ((symbol, country) in wanted.value.stocks) for (source in sources) {
                 val turn = Turn(symbol, source)
+                if (turn !in wanted.value || !source.covers(country)) continue
+                val day = today(country) ?: continue
                 val known = _state.value[symbol]?.get(source)?.value
                 if (!isDue(next[turn], known, day)) continue
                 idle = false

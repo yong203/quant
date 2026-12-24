@@ -4,9 +4,9 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 /**
- * 종목의 순서. 시세 화면과 카드, 관심 종목 창, 상세 화면의 목록이 함께 따른다.
+ * 종목의 순서. 시세 화면과 카드, 종목 창, 상세 화면의 목록이 함께 따른다.
  *
- * @property symbols 마지막으로 보인 순서. 보유 종목을 아직 받지 못해 지금 없는 종목의 자리도 남아 있다.
+ * @property symbols 마지막으로 기억한 순서. 카드에서 끈 종목과, 보유 종목을 아직 받지 못해 지금 없는 종목의 자리도 남아 있다.
  * @property custom 사용자가 순서를 바꿨는지. 거짓이면 받은 목록의 순서를 그대로 따른다.
  */
 @Serializable

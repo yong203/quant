@@ -85,7 +85,12 @@ private fun cardHeight(full: Dp, view: CardView, columns: List<Measure>): Dp {
 private fun sumHeight(view: CardView, columns: List<Measure>): Dp =
     if (view.sums && columns.any { it.summable }) SUM_HEIGHT else 0.dp
 
-/** 보유·관심 종목을 한눈에 보는 카드 격자. */
+/**
+ * 고른 종목을 한눈에 보는 카드 격자.
+ *
+ * @param stocks 카드에 보일 종목.
+ * @param empty 카드가 하나도 없을 때의 안내.
+ */
 @Composable
 fun CardsPanel(
     stocks: List<Stock>,
@@ -99,13 +104,13 @@ fun CardsPanel(
     live: Boolean,
     view: CardView,
     onOpen: (String) -> Unit,
-    onOpenStocks: () -> Unit,
+    empty: @Composable () -> Unit,
 ) {
     val held = holdings.value?.items.orEmpty().associateBy { it.symbol }
     val columns = remember(stocks, view) { view.columns(stocks.map { it.country }.toSet()) }
     Column(Modifier.fillMaxSize()) {
         HoldingsError(holdings)
-        if (stocks.isEmpty()) EmptyGrid(onOpenStocks)
+        if (stocks.isEmpty()) empty()
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val height = if (view.hasGauges) {
                 cardHeight(((maxHeight - CARD_GAP * 3) / 2).coerceAtLeast(MIN_CARD_HEIGHT), view, columns)

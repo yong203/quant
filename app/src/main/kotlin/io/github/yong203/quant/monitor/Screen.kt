@@ -21,9 +21,16 @@ data class Route(val screen: Screen, val from: Screen? = null) {
     fun back() = from?.let { Route(it) }
 }
 
-/** [screen]에 보이는 것만 조회한다. */
-fun Monitor.show(screen: Screen, cardView: CardView, target: ChartTarget?) {
+/**
+ * [screen]에 보이는 것만 조회한다.
+ *
+ * @param cards 카드에 보이는 종목.
+ */
+fun Monitor.show(screen: Screen, cardView: CardView, cards: List<Stock>, target: ChartTarget?) {
     chart.select(target.takeIf { screen == Screen.DETAIL })
     dayCharts.show(screen == Screen.QUOTES)
-    histories.show(if (screen == Screen.CARDS && cardView.hasGauges) cardView.measures.flatMap(cardView::sources) else emptyList())
+    histories.show(
+        stocks = cards.associate { it.symbol to it.country },
+        sources = if (screen == Screen.CARDS && cardView.hasGauges) cardView.measures.flatMap(cardView::sources) else emptyList(),
+    )
 }

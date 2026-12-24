@@ -101,6 +101,13 @@ fun EmptyGrid(onOpenStocks: () -> Unit) {
     Box(Modifier.padding(horizontal = 16.dp)) { PrimaryButton("종목 추가", onOpenStocks) }
 }
 
+/** 종목은 있지만 카드에 볼 종목을 고르지 않았을 때 격자 대신 보이는 안내. */
+@Composable
+fun NoCards(onOpenStocks: () -> Unit) {
+    Message("위의 “종목”에서 카드에 볼 종목을 켜세요.")
+    Box(Modifier.padding(horizontal = 16.dp)) { PrimaryButton("종목 고르기", onOpenStocks) }
+}
+
 /** 보유 종목이 빠져 보일 수 있음을 격자 위에 알린다. */
 @Composable
 fun HoldingsError(holdings: Feed<Holdings>) {

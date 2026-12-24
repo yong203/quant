@@ -42,6 +42,7 @@ class MonitorTest {
 
     private val server = FakeToss()
     private val watched = MutableStateFlow(listOf(Stock("005930", "삼성전자", Country.KR)))
+    private val cards = watched.value
     private lateinit var monitor: Monitor
 
     @Volatile private var now = Instant.parse("2026-03-25T01:00:00Z")
@@ -329,7 +330,7 @@ class MonitorTest {
             reply(request)
         }
         val target = ChartTarget("005930", Country.KR, ChartInterval.DAY)
-        monitor.show(Screen.QUOTES, CardView(), target)
+        monitor.show(Screen.QUOTES, CardView(), cards, target)
         live()
         assertRate("0.05", quote("AAPL"))
         eventually { monitor.dayCharts.state.value.values.count { it.fresh } == 2 }
@@ -337,30 +338,34 @@ class MonitorTest {
         assertEquals(quote("AAPL").day, monitor.dayCharts.state.value.getValue("AAPL").day)
         assertTrue(server.requests.none { it.endsWith("/investor-trading") })
 
-        monitor.show(Screen.CARDS, CardView(), target)
+        monitor.show(Screen.CARDS, CardView(), cards, target)
         eventually { server.requests.any { it.endsWith("/investor-trading") } }
         assertNull(monitor.chart.state.value.target)
+        // 카드에 고르지 않은 보유 종목의 기록은 받지 않는다.
+        eventually { monitor.histories.state.value["005930"]?.bars?.fresh == true }
+        delay(500)
+        assertEquals(setOf("005930"), monitor.histories.state.value.keys)
         eventually { monitor.dayCharts.state.value.values.none { it.fresh } }
-        monitor.show(Screen.DETAIL, CardView(), target)
+        monitor.show(Screen.DETAIL, CardView(), cards, target)
         eventually { monitor.chart.state.value.target == target }
     }
 
     @Test
     fun `상세에서 종목을 추가하면 보던 차트가 그대로이고, 보던 종목을 지우면 비웠다가 다시 추가하면 받는다`() = running {
         val target = ChartTarget("005930", Country.KR, ChartInterval.DAY)
-        monitor.show(Screen.DETAIL, CardView(), target)
+        monitor.show(Screen.DETAIL, CardView(), cards, target)
         eventually { monitor.chart.state.value.loaded }
         val before = monitor.chart.state.value
 
         watched.value += Stock("MSFT", "마이크로소프트", Country.US)
-        monitor.show(Screen.DETAIL, CardView(), target.copy())
+        monitor.show(Screen.DETAIL, CardView(), cards, target.copy())
         delay(200)
         assertSame(before.bars, monitor.chart.state.value.bars)
 
-        monitor.show(Screen.DETAIL, CardView(), null)
+        monitor.show(Screen.DETAIL, CardView(), cards, null)
         eventually { monitor.chart.state.value.target == null }
         assertTrue(monitor.chart.state.value.bars.isEmpty())
-        monitor.show(Screen.DETAIL, CardView(), target)
+        monitor.show(Screen.DETAIL, CardView(), cards, target)
         eventually { monitor.chart.state.value.let { it.target == target && it.loaded } }
     }
 

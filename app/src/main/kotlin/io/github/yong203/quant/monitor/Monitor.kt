@@ -111,7 +111,7 @@ class Monitor(
 
     val chart = Chart(toss, tradingDay = { country, at -> tradingDay(_calendars.value, country, at) })
 
-    val histories = Histories(toss, tracked, ::today)
+    val histories = Histories(toss, ::today)
 
     val dayCharts = DayCharts(toss, tracked, ::quoteDay, { country, at -> tradingDay(_calendars.value, country, at) }, now)
 

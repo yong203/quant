@@ -79,8 +79,21 @@ class CardOrderTest {
 
     @Test
     fun `보유 종목 다음에 보유하지 않은 관심 종목을 놓는다`() {
-        assertEquals(stocks("BA"), shownStocks(null, stocks("BA")))
-        assertEquals(stocks("HBA"), shownStocks(holdings("HB"), stocks("BA")))
+        assertEquals(stocks("BA"), allStocks(null, stocks("BA")))
+        assertEquals(stocks("HBA"), allStocks(holdings("HB"), stocks("BA")))
+    }
+
+    @Test
+    fun `카드에 보이는 종목만 옮겨도 숨긴 종목은 자리를 지키고, 다시 켜면 그 자리로 온다`() {
+        val all = stocks("ABCDE")
+        val chosen = CardStocks(setOf("A", "C", "E"))
+        val moved = CardOrder().remember(all).move("ACE", 'E', 0)
+        assertEquals("EBADC", moved.shows("ABCDE"))
+        // 기억할 때는 숨긴 종목까지 넘기므로 자리가 지워지지 않는다.
+        val order = moved.remember(all)
+        assertEquals(moved, order)
+        assertEquals(stocks("EAC"), chosen.shown(order.arrange(all)))
+        assertEquals(stocks("EBAC"), chosen.toggle("B").shown(order.arrange(all)))
     }
 
     private fun holdings(symbols: String): Holdings {

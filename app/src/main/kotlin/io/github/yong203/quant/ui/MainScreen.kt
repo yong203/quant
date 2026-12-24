@@ -33,6 +33,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.yong203.quant.monitor.CardOrder
+import io.github.yong203.quant.monitor.CardStocks
 import io.github.yong203.quant.monitor.CardView
 import io.github.yong203.quant.monitor.ChartInterval
 import io.github.yong203.quant.monitor.ChartTarget
@@ -43,10 +44,10 @@ import io.github.yong203.quant.monitor.Monitor
 import io.github.yong203.quant.monitor.Screen
 import io.github.yong203.quant.monitor.StockCatalog
 import io.github.yong203.quant.monitor.Watchlist
+import io.github.yong203.quant.monitor.allStocks
 import io.github.yong203.quant.monitor.detailStock
 import io.github.yong203.quant.monitor.known
 import io.github.yong203.quant.monitor.show
-import io.github.yong203.quant.monitor.shownStocks
 import io.github.yong203.quant.toss.Country
 import io.github.yong203.quant.toss.Holdings
 import io.github.yong203.quant.toss.TossException
@@ -69,6 +70,8 @@ fun MainScreen(
     onCardViewChange: (CardView) -> Unit,
     cardOrder: CardOrder,
     onCardOrderChange: (CardOrder) -> Unit,
+    cardStocks: CardStocks,
+    onCardStocksChange: (CardStocks) -> Unit,
     listOpen: Boolean,
     onListOpenChange: (Boolean) -> Unit,
     selected: String?,
@@ -126,6 +129,8 @@ fun MainScreen(
                     cardView = cardView,
                     cardOrder = cardOrder,
                     onCardOrderChange = onCardOrderChange,
+                    cardStocks = cardStocks,
+                    onCardStocksChange = onCardStocksChange,
                     listOpen = listOpen,
                     onListOpenChange = onListOpenChange,
                     selected = selected,
@@ -143,7 +148,16 @@ fun MainScreen(
         if (blocked == null) {
             when (panel) {
                 Panel.CARD_VIEW -> CardViewWindow(cardView, onCardViewChange, onClose = closePanel)
-                Panel.STOCKS -> StocksWindow(watchlist, catalog, holdings.value, cardOrder, onCardOrderChange, onClose = closePanel)
+                Panel.STOCKS -> StocksWindow(
+                    watchlist = watchlist,
+                    catalog = catalog,
+                    holdings = holdings,
+                    order = cardOrder,
+                    onOrderChange = onCardOrderChange,
+                    cardStocks = cardStocks,
+                    onCardStocksChange = onCardStocksChange,
+                    onClose = closePanel,
+                )
                 null -> {}
             }
             if (lock.locked) LockedScreen(lock)
@@ -250,6 +264,8 @@ private fun Panels(
     cardView: CardView,
     cardOrder: CardOrder,
     onCardOrderChange: (CardOrder) -> Unit,
+    cardStocks: CardStocks,
+    onCardStocksChange: (CardStocks) -> Unit,
     listOpen: Boolean,
     onListOpenChange: (Boolean) -> Unit,
     selected: String?,
@@ -259,11 +275,15 @@ private fun Panels(
     val watched by watchlist.stocks.collectAsState()
     var interval by rememberSaveable { mutableStateOf(ChartInterval.DAY) }
 
-    val stocks = cardOrder.arrange(shownStocks(holdings.value, watched))
-    // 보유 종목을 받기 전의 목록으로 기억하면 보유 종목이 자리를 잃는다.
-    LaunchedEffect(stocks, holdings.known, cardOrder) {
+    val stocks = cardOrder.arrange(allStocks(holdings.value, watched))
+    val cards = cardStocks.shown(stocks)
+    // 보유 종목을 받기 전의 목록으로 기억하면 보유 종목이 자리와 카드 선택을 잃는다.
+    LaunchedEffect(stocks, holdings.known, cardOrder, cardStocks) {
+        if (!holdings.known) return@LaunchedEffect
         val seen = cardOrder.remember(stocks)
-        if (holdings.known && seen != cardOrder) onCardOrderChange(seen)
+        if (seen != cardOrder) onCardOrderChange(seen)
+        val chosen = cardStocks.remember(stocks)
+        if (chosen != cardStocks) onCardStocksChange(chosen)
     }
     // 상세 화면에서 마지막에 본 종목 대신 보이고 있는 종목.
     var standIn by rememberSaveable(screen) { mutableStateOf<String?>(null) }
@@ -274,12 +294,12 @@ private fun Panels(
         standIn = stock?.symbol?.takeIf { it != selected }
         if (stock != null && detail.save) onSelect(stock.symbol)
     }
-    LaunchedEffect(screen, cardView, stock?.symbol, stock?.country, interval) {
-        monitor.show(screen, cardView, stock?.let { ChartTarget(it.symbol, it.country, interval) })
+    LaunchedEffect(screen, cardView, cards, stock?.symbol, stock?.country, interval) {
+        monitor.show(screen, cardView, cards, stock?.let { ChartTarget(it.symbol, it.country, interval) })
     }
     DisposableEffect(Unit) {
         onDispose {
-            monitor.histories.show(emptyList())
+            monitor.histories.show(emptyMap(), emptyList())
             monitor.dayCharts.show(false)
         }
     }
@@ -299,7 +319,7 @@ private fun Panels(
             }
         }
         CardsPanel(
-            stocks = stocks,
+            stocks = cards,
             order = cardOrder,
             onOrderChange = onCardOrderChange,
             holdings = holdings,
@@ -310,7 +330,15 @@ private fun Panels(
             live = live,
             view = cardView,
             onOpen = onOpenStock,
-            onOpenStocks = onOpenStocks,
+            empty = {
+                when {
+                    // 고른 종목이 아직 받지 못한 보유 종목일 수 있다. 조회에 실패하면 카드 화면이 까닭을 알린다.
+                    cardStocks.symbols.isNotEmpty() && !holdings.known ->
+                        if (holdings.error == null) Message("보유 주식을 불러오는 중…")
+                    stocks.isEmpty() -> EmptyGrid(onOpenStocks)
+                    else -> NoCards(onOpenStocks)
+                }
+            },
         )
         return
     }

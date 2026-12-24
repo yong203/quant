@@ -55,6 +55,7 @@ class MainActivity : ComponentActivity() {
             val screen by settings.screen.collectAsState()
             val cardView by settings.cardView.collectAsState()
             val cardOrder by settings.cardOrder.collectAsState()
+            val cardStocks by settings.cardStocks.collectAsState()
             val listOpen by settings.listOpen.collectAsState()
             val selectedStock by settings.selectedStock.collectAsState()
             val keepScreenOn by settings.keepScreenOn.collectAsState()
@@ -102,6 +103,8 @@ class MainActivity : ComponentActivity() {
                             onCardViewChange = settings::setCardView,
                             cardOrder = cardOrder,
                             onCardOrderChange = settings::setCardOrder,
+                            cardStocks = cardStocks,
+                            onCardStocksChange = settings::setCardStocks,
                             listOpen = listOpen,
                             onListOpenChange = settings::setListOpen,
                             selected = selectedStock,

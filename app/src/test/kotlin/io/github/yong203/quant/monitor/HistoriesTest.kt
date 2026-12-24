@@ -18,7 +18,6 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.RecordedRequest
@@ -31,7 +30,7 @@ import org.junit.Test
 
 class HistoriesTest {
     private val server = FakeToss()
-    private val stocks = MutableStateFlow(mapOf("005930" to Country.KR, "AAPL" to Country.US))
+    private var stocks = mapOf("005930" to Country.KR, "AAPL" to Country.US)
     private val counts = CopyOnWriteArrayList<String>()
 
     @Volatile private var day: DayState? = DayState(LocalDate.of(2026, 3, 25), finished = false)
@@ -89,7 +88,7 @@ class HistoriesTest {
 
     @Test
     fun `한 조회가 실패해도 다른 항목과 다른 종목은 받고 풀리면 이어서 받는다`() {
-        stocks.value = mapOf("005930" to Country.KR, "000660" to Country.KR, "AAPL" to Country.US)
+        stocks = mapOf("005930" to Country.KR, "000660" to Country.KR, "AAPL" to Country.US)
         serveTrends("005930")
         serveTrends("000660")
         val path = "/api/v1/stocks/005930/short-selling"
@@ -131,18 +130,18 @@ class HistoriesTest {
 
     @Test
     fun `항목을 켜면 바로 받고 끄면 멈추며 켜 둔 다른 항목은 다시 받지 않는다`() {
-        stocks.value = mapOf("005930" to Country.KR)
+        stocks = mapOf("005930" to Country.KR)
         serveTrends("005930")
         running(histories(), listOf(Measure.PRICE, Measure.CREDIT)) { histories ->
             eventually { histories.allFresh(listOf(Measure.PRICE, Measure.CREDIT)) }
             assertEquals(setOf("candles", "credit-trades"), asked())
             server.requests.clear()
-            histories.show(listOf(Measure.PRICE, Measure.SHORT_SELLING).flatMap { it.sources })
+            histories.show(stocks, listOf(Measure.PRICE, Measure.SHORT_SELLING).flatMap { it.sources })
             eventually { histories.state.value.getValue("005930")[Source.SHORT_SELLING].fresh }
             eventually { !histories.of("005930")[Source.CREDIT].fresh }
             assertEquals(setOf("short-selling"), asked())
             // 다시 켜면 1시간 간격을 기다리지 않는다.
-            histories.show(listOf(Measure.PRICE, Measure.SHORT_SELLING, Measure.CREDIT).flatMap { it.sources })
+            histories.show(stocks, listOf(Measure.PRICE, Measure.SHORT_SELLING, Measure.CREDIT).flatMap { it.sources })
             eventually { histories.of("005930")[Source.CREDIT].fresh }
             assertEquals(1, server.requests.count { it.endsWith("/short-selling") })
             assertEquals(0, server.requests.count { it.endsWith("/candles") })
@@ -150,8 +149,47 @@ class HistoriesTest {
     }
 
     @Test
+    fun `고른 종목만 받고, 새로 켜면 바로 받으며 켜 둔 다른 종목은 다시 받지 않는다`() {
+        val both = stocks
+        stocks = both - "AAPL"
+        running(histories()) { histories ->
+            eventually { histories.allFresh() }
+            assertEquals(listOf("005930 200"), counts.toList())
+            assertEquals(setOf("005930"), histories.state.value.keys)
+            stocks = both
+            histories.show(both, DEFAULT_MEASURES.flatMap { it.sources })
+            eventually { histories.allFresh() }
+            assertEquals(listOf("005930 200", "AAPL 200"), counts.toList())
+            assertEquals(1, server.requests.count { it.endsWith("/investor-trading") })
+        }
+    }
+
+    @Test
+    fun `종목을 끄면 멈추고, 다시 켜면 간격을 기다리지 않고 최근 것만 받는다`() = running(histories()) { histories ->
+        val sources = DEFAULT_MEASURES.flatMap { it.sources }
+        eventually { histories.allFresh() }
+        histories.show(stocks - "AAPL", sources)
+        eventually { !histories.of("AAPL").bars.fresh }
+        assertTrue(histories.of("005930").bars.fresh)
+        assertEquals(3, histories.of("AAPL").bars.value!!.items.size)
+        histories.show(stocks, sources)
+        eventually { histories.allFresh() }
+        assertEquals(listOf("AAPL 200", "AAPL 5"), counts.filter { it.startsWith("AAPL") })
+        assertEquals(1, counts.count { it.startsWith("005930") })
+    }
+
+    @Test
+    fun `고른 종목이 없으면 받지 않는다`() {
+        stocks = emptyMap()
+        running(histories()) {
+            delay(300)
+            assertTrue(server.requests.isEmpty())
+        }
+    }
+
+    @Test
     fun `장중에 바뀌지 않는 기록은 드물게 받는다`() {
-        stocks.value = mapOf("005930" to Country.KR)
+        stocks = mapOf("005930" to Country.KR)
         serveTrends("005930")
         running(histories(refresh = 50.milliseconds, rare = 1.hours), Measure.entries) {
             eventually { server.requests.count { it.endsWith("/program-trades") } >= 4 }
@@ -162,7 +200,7 @@ class HistoriesTest {
 
     @Test
     fun `프로그램은 차익과 비차익을 더하고 오늘 것은 장이 끝나야 확정이다`() {
-        stocks.value = mapOf("005930" to Country.KR)
+        stocks = mapOf("005930" to Country.KR)
         serveTrends("005930")
         running(histories(), Measure.entries) { histories ->
             fun days(source: Source) = histories.of("005930")[source].value!!.items.map { it as TrendDay }
@@ -240,13 +278,13 @@ class HistoriesTest {
     @Test
     fun `계기판이 보이지 않으면 받지 않고 다시 보이면 바로 받는다`() = running(histories(refresh = 50.milliseconds)) { histories ->
         eventually { histories.allFresh() }
-        histories.show(emptyList())
+        histories.show(stocks, emptyList())
         eventually { histories.feeds().none { it.fresh } }
         delay(200)
         val stopped = counts.size
         delay(1_500)
         assertEquals(stopped, counts.size)
-        histories.show(DEFAULT_MEASURES.flatMap { it.sources })
+        histories.show(stocks, DEFAULT_MEASURES.flatMap { it.sources })
         eventually { histories.allFresh() }
         assertTrue(counts.size > stopped)
     }
@@ -262,7 +300,6 @@ class HistoriesTest {
 
     private fun histories(refresh: Duration = 1.hours, rare: Duration = refresh) = Histories(
         server.client,
-        stocks,
         { day },
         spacing = 1.milliseconds,
         openRefresh = refresh,
@@ -275,7 +312,7 @@ class HistoriesTest {
     private fun Histories.feeds(): List<Feed<Daily<*>>> = state.value.values.flatMap { listOf(it.bars) + it.trends.values }
 
     /** 모든 종목에서 [measures]에 쓰는 기록을 다 받았는지. */
-    private fun Histories.allFresh(measures: List<Measure> = DEFAULT_MEASURES) = stocks.value.all { (symbol, country) ->
+    private fun Histories.allFresh(measures: List<Measure> = DEFAULT_MEASURES) = stocks.all { (symbol, country) ->
         measures.filter { it.covers(country) }.all { state.value[symbol]?.isFresh(it.sources) == true }
     }
 
@@ -292,7 +329,7 @@ class HistoriesTest {
         measures: List<Measure> = DEFAULT_MEASURES,
         check: suspend (Histories) -> Unit,
     ) = runBlocking {
-        histories.show(measures.flatMap { it.sources })
+        histories.show(stocks, measures.flatMap { it.sources })
         val job = launch(Dispatchers.Default) { histories.run() }
         try {
             check(histories)
@@ -308,7 +345,7 @@ class HistoriesTest {
 
     /** 005930 하나만 두고 [days]일치를 요청한 개수와 위치대로 나눠 준다. 받은 요청을 돌려준다. */
     private fun servePages(days: Int): List<String> {
-        stocks.value = mapOf("005930" to Country.KR)
+        stocks = mapOf("005930" to Country.KR)
         val asked = CopyOnWriteArrayList<String>()
         fun page(request: RecordedRequest, name: String, cursor: String): Pair<List<LocalDate>, LocalDate?> {
             val from = request.url.queryParameter(cursor)?.take(10)
