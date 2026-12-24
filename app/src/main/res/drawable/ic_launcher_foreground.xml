@@ -1,0 +1,18 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 계기판의 축을 원점에, 바늘을 오른쪽으로 두고 그린 뒤 45도 돌린다. -->
+    <group
+        android:rotation="45"
+        android:translateX="53"
+        android:translateY="53">
+        <path
+            android:pathData="M25.124,5.865A25.8,25.8 0,1 1,25.124,-5.865L14.82,-6.542A16.2,16.2 0,1 0,14.82,6.542Z"
+            android:fillColor="#FFE8E9EA" />
+        <path
+            android:pathData="M0.295,-4.49L30.664,-2.495A2.5,2.5 0,0 1,30.664,2.495L0.295,4.49A4.5,4.5 0,1 1,0.295,-4.49Z"
+            android:fillColor="#FFFF4B44" />
+    </group>
+</vector>
