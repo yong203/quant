@@ -24,6 +24,12 @@ private val DOT_RADIUS = 4.5.dp
 private val POINT_SPACING = 14.dp
 private const val FILL_ALPHA = 0.4f
 
+/** 전 거래일 종가가 멀어도 그날의 움직임이 쓰는 높이의 비율. */
+private const val DAY_SHARE = 0.7
+
+/** 높이에 담을 가장 작은 움직임. 아주 싼 종목이 아니면 한 호가는 가격의 0.25% 이하라 두 호가라도 높이의 절반을 넘지 않는다. */
+private const val MIN_SPAN = 0.01
+
 /** @property time 분 단위의 시각. */
 data class LinePoint(val time: Double, val price: Double)
 
@@ -78,11 +84,24 @@ fun monotoneSlopes(xs: FloatArray, ys: FloatArray): FloatArray {
     return slopes
 }
 
-/** 점과 기준 가격이 모두 들어가는 세로 범위. 가격이 하나뿐이면 가운데에 놓는다. */
+/**
+ * 그날의 움직임이 높이의 [DAY_SHARE] 이상을 쓰는 세로 범위. [base]가 그보다 멀면 범위 밖에 있다.
+ * 움직임이 가격의 [MIN_SPAN]보다 작으면 그만큼 움직인 것으로 보고 넓혀, 한두 호가의 변화를 부풀리지 않는다.
+ */
 fun lineScale(points: List<LinePoint>, base: Double?, top: Float, height: Float): VerticalScale {
-    val prices = points.map { it.price } + listOfNotNull(base)
-    val spare = if (prices.max() > prices.min()) 0.0 else 1.0
-    return VerticalScale(prices.min() - spare, prices.max() + spare, top, height)
+    var low = points.minOf { it.price }
+    var high = points.maxOf { it.price }
+    fun below() = if (base == null) 0.0 else (low - base).coerceAtLeast(0.0)
+    fun above() = if (base == null) 0.0 else (base - high).coerceAtLeast(0.0)
+    // 넓힐 때는 기준 가격 쪽으로 먼저 넓히고, 남으면 위아래로 고르게 나눈다.
+    val spare = ((base ?: points.last().price) * MIN_SPAN - (high - low)).coerceAtLeast(0.0)
+    val down = minOf(spare, below())
+    val up = minOf(spare, above())
+    val rest = (spare - down - up) / 2
+    low -= down + rest
+    high += up + rest
+    val margin = (high - low) * (1 / DAY_SHARE - 1)
+    return VerticalScale(low - minOf(margin, below()), high + minOf(margin, above()), top, height)
 }
 
 /**
@@ -104,7 +123,8 @@ fun Sparkline(bars: List<Bar>, price: Double, base: Double?, color: Color, baseC
         val xs = FloatArray(points.size) { ((points[it].time - start) / span * width).toFloat() }
         val ys = FloatArray(points.size) { scale.y(points[it].price) }
         val line = Path().apply { smooth(xs, ys) }
-        val baseY = base?.let(scale::y)
+        // 범위를 벗어난 기준 가격은 가장자리에 붙인다. 선은 그쪽 가장자리에서 떨어져 있어 넘나드는 것처럼 보이지 않는다.
+        val baseY = base?.let { scale.y(it.coerceIn(scale.min, scale.max)) }
         val area = baseY?.let {
             Path().apply {
                 addPath(line)

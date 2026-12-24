@@ -56,15 +56,52 @@ class SparklineTest {
     }
 
     @Test
-    fun `점선은 전 거래일 종가의 실제 높이라 위, 아래, 가운데에 올 수 있다`() {
-        val points = listOf(LinePoint(0.0, 100.0), LinePoint(1.0, 110.0))
-        fun y(base: Double) = lineScale(points, base, top = 10f, height = 100f).y(base)
-        assertEquals(10f, y(120.0), 0.01f)
-        assertEquals(110f, y(90.0), 0.01f)
-        assertEquals(60f, y(105.0), 0.01f)
-        val flat = lineScale(listOf(LinePoint(0.0, 100.0), LinePoint(1.0, 100.0)), 100.0, 10f, 100f)
-        assertEquals(60f, flat.y(100.0), 0.01f)
+    fun `전 거래일 종가가 그날의 움직임 안이나 가까이에 있으면 실제 높이에 온다`() {
+        assertEquals(60f, scale(105.0, 100.0, 110.0).y(105.0), 0.01f)
+        for (base in listOf(97.0, 113.0)) {
+            val scale = scale(base, 100.0, 110.0)
+            assertTrue(base in scale.min - 1e-9..scale.max + 1e-9)
+            assertTrue(share(scale, 100.0, 110.0) >= 0.7)
+        }
     }
+
+    @Test
+    fun `전 거래일 종가가 멀면 범위 밖에 두고 그날의 움직임이 높이의 70%를 쓴다`() {
+        for (base in listOf(50.0, 95.0, 115.0, 300.0)) {
+            val scale = scale(base, 100.0, 110.0)
+            assertEquals(0.7, share(scale, 100.0, 110.0), 1e-6)
+            assertTrue(base < scale.min || base > scale.max)
+            // 선은 점선이 붙은 가장자리에서 30% 떨어져 있어 넘나드는 것처럼 보이지 않는다.
+            val gap = if (base < 100) 100 - scale.min else scale.max - 110
+            assertEquals(0.3, gap / (scale.max - scale.min), 1e-6)
+        }
+    }
+
+    @Test
+    fun `점선이 가장자리에 붙는 순간에 높이가 튀지 않는다`() {
+        val edge = 100 - 10 * (1 / 0.7 - 1)
+        val before = scale(edge + 1e-6, 100.0, 110.0)
+        val after = scale(edge - 1e-6, 100.0, 110.0)
+        assertEquals(before.min, after.min, 1e-4)
+        assertEquals(before.max, after.max, 1e-4)
+    }
+
+    @Test
+    fun `거의 움직이지 않은 날은 가격의 1%까지 넓혀 작게 보인다`() {
+        assertEquals(0.2, share(scale(1000.0, 1000.0, 1002.0), 1000.0, 1002.0), 1e-6)
+        // 종가가 조금 멀면 그쪽으로 넓혀 실제 높이에 둔다.
+        scale(995.0, 1000.0, 1002.0).let { assertTrue(995.0 in it.min..it.max) }
+        // 갭 상승 뒤 움직이지 않은 날도 부풀리지 않는다.
+        assertTrue(share(scale(900.0, 1000.0, 1002.0), 1000.0, 1002.0) < 0.25)
+        assertEquals(60f, scale(100.0, 100.0, 100.0).y(100.0), 0.01f)
+        assertEquals(60f, scale(null, 100.0, 100.0).y(100.0), 0.01f)
+    }
+
+    private fun scale(base: Double?, vararg prices: Double) =
+        lineScale(prices.mapIndexed { index, price -> LinePoint(index.toDouble(), price) }, base, top = 10f, height = 100f)
+
+    /** 최저가와 최고가 사이가 높이에서 차지하는 비율. */
+    private fun share(scale: VerticalScale, low: Double, high: Double) = (high - low) / (scale.max - scale.min)
 
     /** 몇 분씩 비는 하루. */
     private fun bars(random: Random): List<Bar> {

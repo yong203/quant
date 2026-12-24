@@ -54,6 +54,9 @@ import java.time.Instant
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
 
+/** 상단에서 여는 창. 한 번에 하나만 연다. */
+private enum class Panel { CARD_VIEW, STOCKS }
+
 @Composable
 fun MainScreen(
     monitor: Monitor,
@@ -72,6 +75,7 @@ fun MainScreen(
     onSelect: (String) -> Unit,
     onOpenGuide: () -> Unit,
     onOpenSettings: () -> Unit,
+    lock: ScreenLock,
     modifier: Modifier = Modifier,
 ) {
     val connection by monitor.connection.collectAsState()
@@ -87,17 +91,26 @@ fun MainScreen(
     }
 
     // 화면을 바꾸면 닫힌다.
-    var stocksOpen by rememberSaveable(screen) { mutableStateOf(false) }
-    val closeStocks = { stocksOpen = false }
+    var panel by rememberSaveable(screen) { mutableStateOf<Panel?>(null) }
+    val closePanel = { panel = null }
+    val toggle = { choice: Panel -> panel = choice.takeIf { it != panel } }
+    // 키를 고치거나 다시 시도해야 하는 화면에서 갇히지 않게 한다.
+    LaunchedEffect(blocked) { if (blocked != null) lock.unlock() }
     Box(modifier) {
         Column {
-            TopBar(monitor, connection, markets, screen, onScreenChange, onTapEmpty = closeStocks) {
+            TopBar(monitor, connection, markets, screen, onScreenChange, onTapEmpty = closePanel) {
                 if (blocked == null) {
-                    if (screen == Screen.CARDS) CardViewMenu(cardView, onCardViewChange, onOpen = closeStocks)
-                    TextAction("종목", { stocksOpen = !stocksOpen })
+                    if (screen == Screen.CARDS) TextAction("표시", { toggle(Panel.CARD_VIEW) })
+                    TextAction("종목", { toggle(Panel.STOCKS) })
                 }
                 TextAction("안내", onOpenGuide)
                 TextAction("설정", onOpenSettings)
+                if (blocked == null) {
+                    LockButton(lock) {
+                        closePanel()
+                        lock.lock()
+                    }
+                }
             }
             HorizontalDivider()
             when (blocked) {
@@ -109,7 +122,7 @@ fun MainScreen(
                     markets = markets,
                     screen = screen,
                     onOpenStock = onOpenStock,
-                    onOpenStocks = { stocksOpen = true },
+                    onOpenStocks = { panel = Panel.STOCKS },
                     cardView = cardView,
                     cardOrder = cardOrder,
                     onCardOrderChange = onCardOrderChange,
@@ -127,8 +140,13 @@ fun MainScreen(
                 }
             }
         }
-        if (stocksOpen && blocked == null) {
-            StocksWindow(watchlist, catalog, holdings.value, cardOrder, onCardOrderChange, onClose = closeStocks)
+        if (blocked == null) {
+            when (panel) {
+                Panel.CARD_VIEW -> CardViewWindow(cardView, onCardViewChange, onClose = closePanel)
+                Panel.STOCKS -> StocksWindow(watchlist, catalog, holdings.value, cardOrder, onCardOrderChange, onClose = closePanel)
+                null -> {}
+            }
+            if (lock.locked) LockedScreen(lock)
         }
     }
 }
@@ -160,7 +178,7 @@ private fun TopBar(
     val tapEmpty by rememberUpdatedState(onTapEmpty)
     Row(
         modifier = Modifier.fillMaxWidth().pointerInput(Unit) { detectTapGestures { tapEmpty() } }.padding(horizontal = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(20.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row {

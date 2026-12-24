@@ -8,11 +8,12 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Surface
@@ -32,6 +33,7 @@ import io.github.yong203.quant.monitor.Screen
 import io.github.yong203.quant.ui.GuideScreen
 import io.github.yong203.quant.ui.MainScreen
 import io.github.yong203.quant.ui.QuantTheme
+import io.github.yong203.quant.ui.ScreenLock
 import io.github.yong203.quant.ui.SettingsScreen
 import io.github.yong203.quant.ui.SettingsViewModel
 import kotlinx.coroutines.launch
@@ -39,6 +41,7 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     private val settingsViewModel: SettingsViewModel by viewModels()
 
+    @OptIn(ExperimentalLayoutApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
@@ -61,6 +64,7 @@ class MainActivity : ComponentActivity() {
             var showSettings by rememberSaveable { mutableStateOf(false) }
             var showGuide by rememberSaveable { mutableStateOf(false) }
             var from by rememberSaveable { mutableStateOf<Screen?>(null) }
+            val lock = rememberSaveable(saver = ScreenLock.Saver) { ScreenLock() }
             val route = Route(screen, from)
             val go = { next: Route ->
                 from = next.from
@@ -104,8 +108,10 @@ class MainActivity : ComponentActivity() {
                             onSelect = settings::setSelectedStock,
                             onOpenGuide = { showGuide = true },
                             onOpenSettings = { showSettings = true },
+                            lock = lock,
+                            // 잠글 때 시스템 막대를 숨겨도 화면이 움직이지 않도록 그 자리를 비워 둔다.
                             // 키보드가 떠도 카드 배치가 바뀌지 않도록, 키보드는 입력칸이 있는 곳에서만 피한다.
-                            modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout)),
+                            modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout)),
                         )
                     }
                 }
